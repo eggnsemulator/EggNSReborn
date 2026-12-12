@@ -13,7 +13,7 @@ import androidx.core.content.ContextCompat
 import com.google.android.material.textview.MaterialTextView
 import org.yuzu.yuzu_emu.R
 
-/** The main screen's "Hokkaido" title, filled with the logo's orange gradient. */
+/** The main screen's "Egg NS Reborn" title, filled with the chick's yellow-to-orange gradient. */
 class HokkaidoTitleView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,

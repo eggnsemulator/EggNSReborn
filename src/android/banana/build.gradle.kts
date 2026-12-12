@@ -37,16 +37,16 @@ android {
             }
     }
 
-    // BuildConfig.APPLICATION_ID is Hokkaido's application ID (LogProvider's authority).
+    // BuildConfig.APPLICATION_ID is Egg NS Reborn's application ID (LogProvider's authority).
     buildTypes {
         getByName("release") {
-            buildConfigField("String", "APPLICATION_ID", "\"dev.lichii.android\"")
+            buildConfigField("String", "APPLICATION_ID", "\"com.eggns.reborn\"")
         }
         create("relWithDebInfo") {
-            buildConfigField("String", "APPLICATION_ID", "\"dev.lichii.android.relWithDebInfo\"")
+            buildConfigField("String", "APPLICATION_ID", "\"com.eggns.reborn.relWithDebInfo\"")
         }
         getByName("debug") {
-            buildConfigField("String", "APPLICATION_ID", "\"dev.lichii.android.debug\"")
+            buildConfigField("String", "APPLICATION_ID", "\"com.eggns.reborn.debug\"")
         }
     }
 

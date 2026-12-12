@@ -64,7 +64,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "dev.lichii.android"
+        applicationId = "com.eggns.reborn"
         minSdk = 24
         targetSdk = 36
         versionName = getGitVersion()
@@ -190,8 +190,8 @@ android {
             isDefault = true
             minSdk = 33
 
-            manifestPlaceholders += mapOf("appNameBase" to "Hokkaido")
-            resValue("string", "app_name_suffixed", "Hokkaido")
+            manifestPlaceholders += mapOf("appNameBase" to "Egg NS Reborn")
+            resValue("string", "app_name_suffixed", "Egg NS Reborn")
 
             ndk {
                 abiFilters += listOf("arm64-v8a")
@@ -392,7 +392,7 @@ fun getGitVersion(): String {
     } else {
         gitVersion
     }
-    // Releases are tagged android-<version> and titled "Hokkaido <version>": report the plain
+    // Releases are tagged android-<version> and titled "Egg NS Reborn <version>": report the plain
     // version, so updaters (EmuHub) that compare it with the release see the same one.
     return versionName.removePrefix("android-").ifEmpty { "0.0" }
 }

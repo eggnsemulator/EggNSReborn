@@ -1,4 +1,4 @@
-# Builds the Hokkaido Android app (arm64 APK) on every push and on demand.
+# Builds the Egg NS Reborn Android app (arm64 APK) on every push and on demand.
 name: android
 
 on:
@@ -99,7 +99,7 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: hokkaido-android-${{ github.sha }}
+          name: eggns-reborn-android-${{ github.sha }}
           path: artifacts/*.apk
           if-no-files-found: error
 
@@ -112,25 +112,25 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_name }}
-          name: Hokkaido ${{ env.RELEASE_VERSION }}
+          name: Egg NS Reborn ${{ env.RELEASE_VERSION }}
           prerelease: false
           make_latest: true
           body_path: docs/android/RELEASE_NOTES.md
           files: artifacts/*.apk
 
       - name: Publish test release for phone download
-        if: github.ref == 'refs/heads/nx2'
+        if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: android-latest
-          name: Hokkaido test build
+          name: Egg NS Reborn test build
           prerelease: true
           make_latest: false
           body: Automatic test build from ${{ github.sha }}. Experimental.
           files: artifacts/*.apk
 
       # A test/<name> branch publishes its APK as the pre-release android-test-<name>, for testers
-      # to try one fix without a push to nx2.
+      # to try one fix without a push to main.
       - name: Read test branch name
         if: startsWith(github.ref, 'refs/heads/test/')
         run: echo "TEST_NAME=${GITHUB_REF_NAME#test/}" | tr '/' '-' >> "$GITHUB_ENV"
@@ -141,7 +141,7 @@ jobs:
         with:
           tag_name: android-test-${{ env.TEST_NAME }}
           target_commitish: ${{ github.sha }}
-          name: "Hokkaido test: ${{ env.TEST_NAME }}"
+          name: "Egg NS Reborn test: ${{ env.TEST_NAME }}"
           prerelease: true
           make_latest: false
           body: Test build of branch ${{ github.ref_name }} at ${{ github.sha }}. For testing one fix; not a release.
