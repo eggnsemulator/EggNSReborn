@@ -3,7 +3,12 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/home_navigation"
-    app:startDestination="@id/gamesFragment">
+    app:startDestination="@id/homeFragment">
+
+    <fragment
+        android:id="@+id/homeFragment"
+        android:name="org.yuzu.yuzu_emu.ui.HomeFragment"
+        android:label="HomeFragment" />
 
     <fragment
         android:id="@+id/gamesFragment"
@@ -28,8 +33,8 @@
         android:label="FirstTimeSetupFragment" >
         <action
             android:id="@+id/action_firstTimeSetupFragment_to_gamesFragment"
-            app:destination="@id/gamesFragment"
-            app:popUpTo="@id/firstTimeSetupFragment"
+            app:destination="@id/homeFragment"
+            app:popUpTo="@id/homeFragment"
             app:popUpToInclusive="true" />
     </fragment>
 

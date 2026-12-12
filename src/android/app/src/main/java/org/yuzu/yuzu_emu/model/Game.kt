@@ -41,6 +41,9 @@ class Game(
     // Loose ExeFS (Switch 2) entries hold the real exefs/main path instead of a content URI.
     val isLooseExeFS get() = path.startsWith("/")
 
+    // Switch 2 program ids start with 04 (Switch ones with 01).
+    val isSwitch2 get() = isLooseExeFS || programIdHex.startsWith("04")
+
     val fileExists: Boolean
         get() = if (isLooseExeFS) {
             File(path).isFile

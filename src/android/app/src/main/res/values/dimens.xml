@@ -19,4 +19,5 @@
     <dimen name="elevated_app_bar">3dp</dimen>
 
     <dimen name="mapping_anim_size">75dp</dimen>
+    <dimen name="eggns_row_divider_inset">54dp</dimen>
 </resources>

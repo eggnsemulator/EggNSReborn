@@ -63,9 +63,6 @@ class GamesFragment : Fragment() {
     private val binding get() = _binding!!
 
     private var originalHeaderTopMargin: Int? = null
-    private var originalHeaderBottomMargin: Int? = null
-    private var originalHeaderRightMargin: Int? = null
-    private var originalHeaderLeftMargin: Int? = null
 
     private var lastViewType: Int = GameAdapter.VIEW_TYPE_GRID
     private var pendingPostReloadListSettle = false
@@ -76,6 +73,9 @@ class GamesFragment : Fragment() {
     companion object {
         private const val SEARCH_TEXT = "SearchText"
         private const val PREF_SORT_TYPE = "GamesSortType"
+        private const val PLATFORM_ALL = 0
+        private const val PLATFORM_SWITCH = 1
+        private const val PLATFORM_SWITCH2 = 2
     }
 
     private val gamesViewModel: GamesViewModel by activityViewModels()
@@ -444,13 +444,14 @@ class GamesFragment : Fragment() {
             showFilterMenu(view)
         }
 
-        // Setup settings button
-        binding.settingsButton.setOnClickListener { navigateToSettings() }
-    }
-
-    private fun navigateToSettings() {
-        val navController = findNavController()
-        navController.navigate(R.id.action_gamesFragment_to_homeSettingsFragment)
+        binding.platformChips.setOnCheckedStateChangeListener { _, checkedIds ->
+            platformFilter = when (checkedIds.firstOrNull()) {
+                R.id.chip_switch -> PLATFORM_SWITCH
+                R.id.chip_switch2 -> PLATFORM_SWITCH2
+                else -> PLATFORM_ALL
+            }
+            filterAndSearch()
+        }
     }
 
     private fun showViewMenu(anchor: View) {
@@ -538,6 +539,7 @@ class GamesFragment : Fragment() {
 
     // Track current filter
     private var currentFilter = View.NO_ID
+    private var platformFilter = PLATFORM_ALL
 
     private fun filterAndSearch(baseList: List<Game> = gamesViewModel.games.value) {
         val filteredList: List<Game> = when (currentFilter) {
@@ -555,6 +557,12 @@ class GamesFragment : Fragment() {
                 }.sortedByDescending { preferences.getLong(it.keyAddedToLibraryTime, 0L) }
             }
             else -> baseList
+        }.filter {
+            when (platformFilter) {
+                PLATFORM_SWITCH -> !it.isSwitch2
+                PLATFORM_SWITCH2 -> it.isSwitch2
+                else -> true
+            }
         }
 
         val searchTerm = binding.searchText.text.toString().lowercase(Locale.getDefault())
@@ -646,8 +654,6 @@ class GamesFragment : Fragment() {
         ) { _: View, windowInsets: WindowInsetsCompat ->
             val barInsets = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars())
             val cutoutInsets = windowInsets.getInsets(WindowInsetsCompat.Type.displayCutout())
-            val spacingNavigation = resources.getDimensionPixelSize(R.dimen.spacing_navigation)
-            resources.getDimensionPixelSize(R.dimen.spacing_navigation_rail)
 
             (binding.swipeRefresh as? SwipeRefreshLayout)?.setProgressViewEndTarget(
                 false,
@@ -658,47 +664,15 @@ class GamesFragment : Fragment() {
             val rightInset = barInsets.right + cutoutInsets.right
             val topInset = maxOf(barInsets.top, cutoutInsets.top)
 
-            val mlpSwipe = binding.swipeRefresh.layoutParams as ViewGroup.MarginLayoutParams
-            mlpSwipe.leftMargin = leftInset
-            mlpSwipe.rightMargin = rightInset
-            binding.swipeRefresh.layoutParams = mlpSwipe
+            binding.root.updatePadding(left = leftInset, right = rightInset)
 
             val mlpHeader = binding.header.layoutParams as ViewGroup.MarginLayoutParams
-
-            // Store original margins only once
             if (originalHeaderTopMargin == null) {
                 originalHeaderTopMargin = mlpHeader.topMargin
-                originalHeaderRightMargin = mlpHeader.rightMargin
-                originalHeaderLeftMargin = mlpHeader.leftMargin
             }
-
-            // Always set margin as original + insets
-            mlpHeader.leftMargin = (originalHeaderLeftMargin ?: 0) + leftInset
-            mlpHeader.rightMargin = (originalHeaderRightMargin ?: 0) + rightInset
-            mlpHeader.topMargin = (originalHeaderTopMargin ?: 0) + topInset + resources.getDimensionPixelSize(
-                R.dimen.spacing_med
-            )
+            mlpHeader.topMargin = (originalHeaderTopMargin ?: 0) + topInset +
+                resources.getDimensionPixelSize(R.dimen.spacing_med)
             binding.header.layoutParams = mlpHeader
-
-            binding.noticeText.updatePadding(bottom = spacingNavigation)
-
-            binding.gridGames.updatePadding(
-                top = resources.getDimensionPixelSize(R.dimen.spacing_med)
-            )
-
-            val mlpFab = binding.addDirectory.layoutParams as ViewGroup.MarginLayoutParams
-            val fabPadding = resources.getDimensionPixelSize(R.dimen.spacing_large)
-            mlpFab.leftMargin = leftInset + fabPadding
-            mlpFab.bottomMargin = barInsets.bottom + fabPadding
-            mlpFab.rightMargin = rightInset + fabPadding
-            binding.addDirectory.layoutParams = mlpFab
-
-            binding.launchQlaunch?.let { qlaunchButton ->
-                val mlpQLaunch = qlaunchButton.layoutParams as ViewGroup.MarginLayoutParams
-                mlpQLaunch.leftMargin = leftInset + fabPadding
-                mlpQLaunch.bottomMargin = barInsets.bottom + fabPadding
-                qlaunchButton.layoutParams = mlpQLaunch
-            }
 
             windowInsets
         }

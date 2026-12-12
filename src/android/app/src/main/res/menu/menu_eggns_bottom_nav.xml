@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <item
+        android:id="@id/homeFragment"
+        android:icon="@drawable/ic_eggns_home"
+        android:title="@string/eggns_nav_home" />
+    <item
+        android:id="@id/gamesFragment"
+        android:icon="@drawable/ic_eggns_library"
+        android:title="@string/eggns_nav_library" />
+    <item
+        android:id="@+id/nav_add_games"
+        android:checkable="false"
+        android:icon="@drawable/ic_eggns_add"
+        android:title="@string/eggns_nav_add_games" />
+    <item
+        android:id="@id/homeSettingsFragment"
+        android:icon="@drawable/ic_eggns_more"
+        android:title="@string/eggns_nav_more" />
+</menu>

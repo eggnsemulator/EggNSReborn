@@ -6,6 +6,8 @@ package org.yuzu.yuzu_emu.fragments
 import android.content.Intent
 import android.content.pm.ShortcutInfo
 import android.content.pm.ShortcutManager
+import android.graphics.RenderEffect
+import android.graphics.Shader
 import android.os.Bundle
 import android.provider.DocumentsContract
 import android.view.LayoutInflater
@@ -53,6 +55,7 @@ import org.yuzu.yuzu_emu.utils.GameIconUtils
 import org.yuzu.yuzu_emu.utils.GpuDriverHelper
 import org.yuzu.yuzu_emu.utils.MemoryUtil
 import org.yuzu.yuzu_emu.utils.ViewUtils.marquee
+import org.yuzu.yuzu_emu.utils.ViewUtils.setVisible
 import org.yuzu.yuzu_emu.utils.ViewUtils.updateMargins
 import org.yuzu.yuzu_emu.utils.collect
 import java.io.BufferedOutputStream
@@ -112,6 +115,11 @@ class GamePropertiesFragment : Fragment() {
         }
 
         GameIconUtils.loadGameIcon(args.game, binding.imageGameScreen)
+        binding.imageBackdrop?.let {
+            it.setRenderEffect(RenderEffect.createBlurEffect(56f, 56f, Shader.TileMode.CLAMP))
+            GameIconUtils.loadGameIcon(args.game, it)
+        }
+        binding.textPlatform?.setVisible(args.game.isSwitch2)
         binding.title.text = args.game.title
         binding.title.marquee()
 
@@ -620,7 +628,15 @@ class GamePropertiesFragment : Fragment() {
 
             val smallLayout = resources.getBoolean(R.bool.small_layout)
             if (smallLayout) {
+                // Phone layout: the banner runs under the status bar, Play sits in the page.
                 binding.listAll.updateMargins(left = leftInsets, right = rightInsets)
+                binding.topButtons?.updatePadding(
+                    top = barInsets.top + resources.getDimensionPixelSize(R.dimen.spacing_med)
+                )
+                binding.layoutAll.updatePadding(
+                    bottom = barInsets.bottom + resources.getDimensionPixelSize(R.dimen.spacing_large)
+                )
+                return@setOnApplyWindowInsetsListener windowInsets
             } else {
                 if (ViewCompat.getLayoutDirection(binding.root) ==
                     ViewCompat.LAYOUT_DIRECTION_LTR

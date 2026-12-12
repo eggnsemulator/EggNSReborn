@@ -226,63 +226,63 @@
     <color name="yuzu_inversePrimary_gray">#B7B7B7</color>
     <color name="yuzu_surfaceTint_gray">#B7B7B7</color>
 
-    <!-- Egg NS Reborn colors (from the logo: shell blue, chick yellow, shell red) -->
+    <!-- Egg NS Reborn colors (minimal: #1A1A1A greys, #FF5556 accent, #00CCED and #FFC61B sparingly) -->
 
     <!-- Synthwave/Vaporwave Primary Colors -->
-    <color name="eden_primary">#22D3F2</color>
-    <color name="eden_primary_variant">#12B5D4</color>
-    <color name="eden_secondary">#FFC61B</color>
-    <color name="eden_secondary_variant">#E0A800</color>
+    <color name="eden_primary">#FF5556</color>
+    <color name="eden_primary_variant">#3D2223</color>
+    <color name="eden_secondary">#A8A8A8</color>
+    <color name="eden_secondary_variant">#2E2E2E</color>
 
     <!-- Background Colors - Deep space black -->
-    <color name="eden_background">#0B0F16</color>
-    <color name="eden_surface">#121824</color>
-    <color name="eden_surface_variant">#1B2331</color>
+    <color name="eden_background">#1A1A1A</color>
+    <color name="eden_surface">#1A1A1A</color>
+    <color name="eden_surface_variant">#2A2A2A</color>
 
     <!-- Text Colors - High contrast for readability -->
-    <color name="eden_on_background">#EEF4FA</color>
-    <color name="eden_on_surface">#EEF4FA</color>
-    <color name="eden_on_primary">#00232B</color>
-    <color name="eden_on_secondary">#2A1E00</color>
+    <color name="eden_on_background">#F2F2F2</color>
+    <color name="eden_on_surface">#F2F2F2</color>
+    <color name="eden_on_primary">#1A1A1A</color>
+    <color name="eden_on_secondary">#1A1A1A</color>
 
     <!-- Synthwave Status Colors -->
-    <color name="eden_error">#FF5353</color> <!-- Neon red -->
-    <color name="eden_success">#3DDC84</color> <!-- Neon green -->
+    <color name="eden_error">#FF5556</color> <!-- Neon red -->
+    <color name="eden_success">#00CCED</color> <!-- Neon green -->
     <color name="eden_warning">#FFC61B</color> <!-- Neon yellow -->
-    <color name="eden_info">#22D3F2</color> <!-- Electric blue -->
+    <color name="eden_info">#00CCED</color> <!-- Electric blue -->
 
     <!-- Synthwave Accent Colors -->
-    <color name="eden_accent_purple">#FF6B6B</color>
-    <color name="eden_accent_blue">#3A1C24</color>
-    <color name="eden_accent_orange">#FF8A1F</color>
+    <color name="eden_accent_purple">#00CCED</color>
+    <color name="eden_accent_blue">#0E3A42</color>
+    <color name="eden_accent_orange">#FFC61B</color>
 
     <!-- Neon Glow Effects -->
-    <color name="eden_glow_pink">#8022D3F2</color>
-    <color name="eden_glow_cyan">#80FFC61B</color>
-    <color name="eden_glow_orange">#80FF8A1F</color>
+    <color name="eden_glow_pink">#00000000</color>
+    <color name="eden_glow_cyan">#00000000</color>
+    <color name="eden_glow_orange">#00000000</color>
 
     <!-- Neon Border Colors -->
-    <color name="eden_border">#2E3A4D</color>
-    <color name="eden_border_light">#44536B</color>
-    <color name="eden_border_gradient_start">#22D3F2</color>
-    <color name="eden_border_gradient_end">#FFC61B</color>
+    <color name="eden_border">#2C2C2C</color>
+    <color name="eden_border_light">#3A3A3A</color>
+    <color name="eden_border_gradient_start">#2C2C2C</color>
+    <color name="eden_border_gradient_end">#2C2C2C</color>
 
     <!-- Overlay Colors -->
-    <color name="eden_overlay">#CC0B0F16</color>
+    <color name="eden_overlay">#CC1A1A1A</color>
 
     <!-- Neon Button Colors -->
-    <color name="eden_button_primary_bg">#22D3F2</color>
+    <color name="eden_button_primary_bg">#FF5556</color>
     <color name="eden_button_secondary_bg">#00000000</color> <!-- Transparent -->
-    <color name="eden_button_secondary_border">#FFC61B</color>
+    <color name="eden_button_secondary_border">#3A3A3A</color>
 
     <!-- Synthwave Card Colors -->
-    <color name="eden_card_background">#121824</color>
-    <color name="eden_card_background_elevated">#1B2331</color>
+    <color name="eden_card_background">#222222</color>
+    <color name="eden_card_background_elevated">#2A2A2A</color>
 
     <!-- Transparent versions for gradients -->
     <color name="eden_transparent">#00000000</color>
-    <color name="eden_primary_transparent">#0522D3F2</color>
-    <color name="eden_secondary_transparent">#05FFC61B</color>
+    <color name="eden_primary_transparent">#00FF5556</color>
+    <color name="eden_secondary_transparent">#00FFFFFF</color>
 
     <!-- Common Colors Across All Themes -->
     <color name="yuzu_transparent_black">#80000000</color>
@@ -295,8 +295,17 @@
     <color name="yuzu_scrim">#000000</color>
 
     <!-- Egg NS Reborn main screen title (HokkaidoTitleView): chick yellow to beak orange -->
-    <color name="hokkaido_title_top">#FFD54A</color>
-    <color name="hokkaido_title_bottom">#FF8A1F</color>
-    <color name="hokkaido_progress_track">#3322D3F2</color>
-    <color name="hokkaido_progress_middle">#FFC61B</color>
+    <color name="hokkaido_title_top">#F2F2F2</color>
+    <color name="hokkaido_title_bottom">#F2F2F2</color>
+    <color name="hokkaido_progress_track">#33FF5556</color>
+    <color name="hokkaido_progress_middle">#FF5556</color>
+    <color name="eden_on_surface_variant">#9A9A9A</color>
+    <color name="eden_surface_container_lowest">#141414</color>
+    <color name="eden_surface_container_low">#1F1F1F</color>
+    <color name="eden_surface_container">#222222</color>
+    <color name="eden_surface_container_high">#2A2A2A</color>
+    <color name="eden_surface_container_highest">#303030</color>
+    <color name="eggns_switch2">#00CCED</color>
+    <color name="eggns_switch2_tint">#1F00CCED</color>
+    <color name="eggns_star">#FFC61B</color>
 </resources>

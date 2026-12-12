@@ -25,6 +25,23 @@
         <item name="android:enforceNavigationBarContrast">false</item>
         <!-- Popup menu theme -->
         <item name="popupMenuStyle">@style/YuzuPopupMenu</item>
+        <item name="android:fontFamily">@font/inter</item>
+        <item name="fontFamily">@font/inter</item>
+        <item name="textAppearanceDisplayLarge">@style/EggNS.Text.DisplayLarge</item>
+        <item name="textAppearanceDisplayMedium">@style/EggNS.Text.DisplayMedium</item>
+        <item name="textAppearanceDisplaySmall">@style/EggNS.Text.DisplaySmall</item>
+        <item name="textAppearanceHeadlineLarge">@style/EggNS.Text.HeadlineLarge</item>
+        <item name="textAppearanceHeadlineMedium">@style/EggNS.Text.HeadlineMedium</item>
+        <item name="textAppearanceHeadlineSmall">@style/EggNS.Text.HeadlineSmall</item>
+        <item name="textAppearanceTitleLarge">@style/EggNS.Text.TitleLarge</item>
+        <item name="textAppearanceTitleMedium">@style/EggNS.Text.TitleMedium</item>
+        <item name="textAppearanceTitleSmall">@style/EggNS.Text.TitleSmall</item>
+        <item name="textAppearanceBodyLarge">@style/EggNS.Text.BodyLarge</item>
+        <item name="textAppearanceBodyMedium">@style/EggNS.Text.BodyMedium</item>
+        <item name="textAppearanceBodySmall">@style/EggNS.Text.BodySmall</item>
+        <item name="textAppearanceLabelLarge">@style/EggNS.Text.LabelLarge</item>
+        <item name="textAppearanceLabelMedium">@style/EggNS.Text.LabelMedium</item>
+        <item name="textAppearanceLabelSmall">@style/EggNS.Text.LabelSmall</item>
     </style>
 
     <style name="Theme.Eden.Main" parent="Theme.Material3.DayNight.NoActionBar">
@@ -49,7 +66,12 @@
         <item name="colorSurface">@color/eden_surface</item>
         <item name="colorOnSurface">@color/eden_on_surface</item>
         <item name="colorSurfaceVariant">@color/eden_surface_variant</item>
-        <item name="colorOnSurfaceVariant">@color/eden_on_surface</item>
+        <item name="colorOnSurfaceVariant">@color/eden_on_surface_variant</item>
+        <item name="colorSurfaceContainerLowest">@color/eden_surface_container_lowest</item>
+        <item name="colorSurfaceContainerLow">@color/eden_surface_container_low</item>
+        <item name="colorSurfaceContainer">@color/eden_surface_container</item>
+        <item name="colorSurfaceContainerHigh">@color/eden_surface_container_high</item>
+        <item name="colorSurfaceContainerHighest">@color/eden_surface_container_highest</item>
         <!-- Outline and borders -->
         <item name="colorOutline">@color/eden_border</item>
         <item name="colorOutlineVariant">@color/eden_border_light</item>
@@ -74,7 +96,24 @@
         <!-- Popup menu theme -->
         <item name="popupMenuStyle">@style/EdenPopupMenu</item>
         <item name="android:textColorPrimary">@color/eden_on_background</item>
-        <item name="android:itemTextAppearance">@style/TextAppearance.Material3.BodyLarge</item>
+        <item name="android:itemTextAppearance">@style/EggNS.Text.BodyLarge</item>
+        <item name="android:fontFamily">@font/inter</item>
+        <item name="fontFamily">@font/inter</item>
+        <item name="textAppearanceDisplayLarge">@style/EggNS.Text.DisplayLarge</item>
+        <item name="textAppearanceDisplayMedium">@style/EggNS.Text.DisplayMedium</item>
+        <item name="textAppearanceDisplaySmall">@style/EggNS.Text.DisplaySmall</item>
+        <item name="textAppearanceHeadlineLarge">@style/EggNS.Text.HeadlineLarge</item>
+        <item name="textAppearanceHeadlineMedium">@style/EggNS.Text.HeadlineMedium</item>
+        <item name="textAppearanceHeadlineSmall">@style/EggNS.Text.HeadlineSmall</item>
+        <item name="textAppearanceTitleLarge">@style/EggNS.Text.TitleLarge</item>
+        <item name="textAppearanceTitleMedium">@style/EggNS.Text.TitleMedium</item>
+        <item name="textAppearanceTitleSmall">@style/EggNS.Text.TitleSmall</item>
+        <item name="textAppearanceBodyLarge">@style/EggNS.Text.BodyLarge</item>
+        <item name="textAppearanceBodyMedium">@style/EggNS.Text.BodyMedium</item>
+        <item name="textAppearanceBodySmall">@style/EggNS.Text.BodySmall</item>
+        <item name="textAppearanceLabelLarge">@style/EggNS.Text.LabelLarge</item>
+        <item name="textAppearanceLabelMedium">@style/EggNS.Text.LabelMedium</item>
+        <item name="textAppearanceLabelSmall">@style/EggNS.Text.LabelSmall</item>
     </style>
 
     <style name="Theme.Yuzu.Main.Blue" parent="Theme.Yuzu.Main">

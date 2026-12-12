@@ -33,6 +33,8 @@ import org.yuzu.yuzu_emu.R
 import org.yuzu.yuzu_emu.YuzuApplication
 import org.yuzu.yuzu_emu.adapters.HomeSettingAdapter
 import org.yuzu.yuzu_emu.databinding.FragmentHomeSettingsBinding
+import com.google.android.material.color.MaterialColors
+import com.google.android.material.divider.MaterialDividerItemDecoration
 import org.yuzu.yuzu_emu.features.DocumentProvider
 import org.yuzu.yuzu_emu.features.fetcher.SpacingItemDecoration
 import org.yuzu.yuzu_emu.features.settings.model.Settings
@@ -74,10 +76,7 @@ class HomeSettingsFragment : Fragment() {
         super.onViewCreated(view, savedInstanceState)
         homeViewModel.setStatusBarShadeVisibility(visible = false)
         mainActivity = requireActivity() as MainActivity
-        binding.toolbarHomeSettings.setNavigationOnClickListener {
-            findNavController().popBackStack()
-        }
-        binding.toolbarHomeSettings.title = getString(R.string.preferences_settings)
+        binding.toolbarHomeSettings.title = getString(R.string.eggns_more)
 
         val optionsList: MutableList<HomeSetting> = mutableListOf<HomeSetting>().apply {
             add(
@@ -355,8 +354,16 @@ class HomeSettingsFragment : Fragment() {
                 viewLifecycleOwner,
                 optionsList
             )
-            val spacing = resources.getDimensionPixelSize(R.dimen.spacing_small)
-            addItemDecoration(SpacingItemDecoration(spacing))
+            addItemDecoration(
+                MaterialDividerItemDecoration(requireContext(), MaterialDividerItemDecoration.VERTICAL).apply {
+                    dividerInsetStart = resources.getDimensionPixelSize(R.dimen.eggns_row_divider_inset)
+                    dividerColor = MaterialColors.getColor(
+                        binding.homeSettingsList,
+                        com.google.android.material.R.attr.colorOutline
+                    )
+                    isLastItemDecorated = false
+                }
+            )
         }
 
         setInsets()
@@ -546,7 +553,7 @@ class HomeSettingsFragment : Fragment() {
             )
 
             binding.scrollViewSettings.updatePadding(
-                bottom = barInsets.bottom
+                bottom = resources.getDimensionPixelSize(R.dimen.spacing_large)
             )
 
             binding.homeSettingsList.updatePadding(

@@ -256,45 +256,45 @@
     <style name="SynthwaveText.Title" parent="TextAppearance.Material3.DisplayLarge">
         <item name="android:textColor">@color/eden_on_background</item>
         <item name="android:textStyle">bold</item>
-        <item name="android:letterSpacing">0.1</item>
-        <item name="android:fontFamily">monospace</item>
+        <item name="android:letterSpacing">-0.02</item>
+        <item name="android:fontFamily">@font/inter</item>
         <item name="android:shadowColor">@color/eden_glow_pink</item>
         <item name="android:shadowDx">0</item>
         <item name="android:shadowDy">0</item>
-        <item name="android:shadowRadius">8</item>
+        <item name="android:shadowRadius">0</item>
     </style>
     <style name="SynthwaveText.Header" parent="TextAppearance.Material3.DisplaySmall">
-        <item name="android:textColor">@color/eden_primary</item>
+        <item name="android:textColor">@color/eden_on_background</item>
         <item name="android:textStyle">bold</item>
-        <item name="android:letterSpacing">0.05</item>
-        <item name="android:fontFamily">monospace</item>
+        <item name="android:letterSpacing">-0.01</item>
+        <item name="android:fontFamily">@font/inter</item>
         <item name="android:shadowColor">@color/eden_glow_pink</item>
         <item name="android:shadowDx">0</item>
         <item name="android:shadowDy">0</item>
-        <item name="android:shadowRadius">6</item>
+        <item name="android:shadowRadius">0</item>
     </style>
     <style name="SynthwaveText.Body" parent="TextAppearance.Material3.BodyLarge">
         <item name="android:textColor">@color/eden_on_background</item>
-        <item name="android:fontFamily">monospace</item>
-        <item name="android:letterSpacing">0.02</item>
+        <item name="android:fontFamily">@font/inter</item>
+        <item name="android:letterSpacing">0</item>
     </style>
     <style name="SynthwaveText.Secondary" parent="TextAppearance.Material3.BodyMedium">
-        <item name="android:textColor">@color/eden_secondary</item>
-        <item name="android:fontFamily">monospace</item>
+        <item name="android:textColor">@color/eden_on_surface_variant</item>
+        <item name="android:fontFamily">@font/inter</item>
         <item name="android:shadowColor">@color/eden_glow_cyan</item>
         <item name="android:shadowDx">0</item>
         <item name="android:shadowDy">0</item>
-        <item name="android:shadowRadius">4</item>
+        <item name="android:shadowRadius">0</item>
     </style>
     <style name="SynthwaveText.Accent" parent="TextAppearance.Material3.LabelLarge">
         <item name="android:textColor">@color/eden_accent_orange</item>
         <item name="android:textStyle">bold</item>
-        <item name="android:fontFamily">monospace</item>
-        <item name="android:letterSpacing">0.1</item>
+        <item name="android:fontFamily">@font/inter</item>
+        <item name="android:letterSpacing">0.02</item>
         <item name="android:shadowColor">@color/eden_glow_orange</item>
         <item name="android:shadowDx">0</item>
         <item name="android:shadowDy">0</item>
-        <item name="android:shadowRadius">4</item>
+        <item name="android:shadowRadius">0</item>
     </style>
     <!-- Shape appearance for carousel images -->
     <style name="ShapeAppearance.Eden.CarouselImage" parent="">
@@ -305,4 +305,140 @@
         <item name="cornerSizeBottomRight">0dp</item>
     </style>
 
+
+    <!-- Egg NS Reborn type scale: Inter -->
+    <style name="EggNS.Text.DisplayLarge" parent="TextAppearance.Material3.DisplayLarge">
+        <item name="android:fontFamily">@font/inter</item>
+        <item name="fontFamily">@font/inter</item>
+        <item name="android:textFontWeight">500</item>
+        <item name="android:letterSpacing">-0.02</item>
+    </style>
+    <style name="EggNS.Text.DisplayMedium" parent="TextAppearance.Material3.DisplayMedium">
+        <item name="android:fontFamily">@font/inter</item>
+        <item name="fontFamily">@font/inter</item>
+        <item name="android:textFontWeight">500</item>
+        <item name="android:letterSpacing">-0.02</item>
+    </style>
+    <style name="EggNS.Text.DisplaySmall" parent="TextAppearance.Material3.DisplaySmall">
+        <item name="android:fontFamily">@font/inter</item>
+        <item name="fontFamily">@font/inter</item>
+        <item name="android:textFontWeight">600</item>
+        <item name="android:letterSpacing">-0.02</item>
+    </style>
+    <style name="EggNS.Text.HeadlineLarge" parent="TextAppearance.Material3.HeadlineLarge">
+        <item name="android:fontFamily">@font/inter</item>
+        <item name="fontFamily">@font/inter</item>
+        <item name="android:textFontWeight">700</item>
+        <item name="android:letterSpacing">-0.02</item>
+    </style>
+    <style name="EggNS.Text.HeadlineMedium" parent="TextAppearance.Material3.HeadlineMedium">
+        <item name="android:fontFamily">@font/inter</item>
+        <item name="fontFamily">@font/inter</item>
+        <item name="android:textFontWeight">700</item>
+        <item name="android:letterSpacing">-0.02</item>
+    </style>
+    <style name="EggNS.Text.HeadlineSmall" parent="TextAppearance.Material3.HeadlineSmall">
+        <item name="android:fontFamily">@font/inter</item>
+        <item name="fontFamily">@font/inter</item>
+        <item name="android:textFontWeight">600</item>
+        <item name="android:letterSpacing">-0.01</item>
+    </style>
+    <style name="EggNS.Text.TitleLarge" parent="TextAppearance.Material3.TitleLarge">
+        <item name="android:fontFamily">@font/inter</item>
+        <item name="fontFamily">@font/inter</item>
+        <item name="android:textFontWeight">600</item>
+        <item name="android:letterSpacing">-0.01</item>
+    </style>
+    <style name="EggNS.Text.TitleMedium" parent="TextAppearance.Material3.TitleMedium">
+        <item name="android:fontFamily">@font/inter</item>
+        <item name="fontFamily">@font/inter</item>
+        <item name="android:textFontWeight">600</item>
+        <item name="android:letterSpacing">0</item>
+    </style>
+    <style name="EggNS.Text.TitleSmall" parent="TextAppearance.Material3.TitleSmall">
+        <item name="android:fontFamily">@font/inter</item>
+        <item name="fontFamily">@font/inter</item>
+        <item name="android:textFontWeight">600</item>
+        <item name="android:letterSpacing">0</item>
+    </style>
+    <style name="EggNS.Text.BodyLarge" parent="TextAppearance.Material3.BodyLarge">
+        <item name="android:fontFamily">@font/inter</item>
+        <item name="fontFamily">@font/inter</item>
+        <item name="android:textFontWeight">400</item>
+        <item name="android:letterSpacing">0</item>
+    </style>
+    <style name="EggNS.Text.BodyMedium" parent="TextAppearance.Material3.BodyMedium">
+        <item name="android:fontFamily">@font/inter</item>
+        <item name="fontFamily">@font/inter</item>
+        <item name="android:textFontWeight">400</item>
+        <item name="android:letterSpacing">0</item>
+    </style>
+    <style name="EggNS.Text.BodySmall" parent="TextAppearance.Material3.BodySmall">
+        <item name="android:fontFamily">@font/inter</item>
+        <item name="fontFamily">@font/inter</item>
+        <item name="android:textFontWeight">400</item>
+        <item name="android:letterSpacing">0</item>
+    </style>
+    <style name="EggNS.Text.LabelLarge" parent="TextAppearance.Material3.LabelLarge">
+        <item name="android:fontFamily">@font/inter</item>
+        <item name="fontFamily">@font/inter</item>
+        <item name="android:textFontWeight">600</item>
+        <item name="android:letterSpacing">0</item>
+    </style>
+    <style name="EggNS.Text.LabelMedium" parent="TextAppearance.Material3.LabelMedium">
+        <item name="android:fontFamily">@font/inter</item>
+        <item name="fontFamily">@font/inter</item>
+        <item name="android:textFontWeight">500</item>
+        <item name="android:letterSpacing">0</item>
+    </style>
+    <style name="EggNS.Text.LabelSmall" parent="TextAppearance.Material3.LabelSmall">
+        <item name="android:fontFamily">@font/inter</item>
+        <item name="fontFamily">@font/inter</item>
+        <item name="android:textFontWeight">500</item>
+        <item name="android:letterSpacing">0.01</item>
+    </style>
+    <style name="EggNS.Shape.Cover" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">12dp</item>
+    </style>
+    <style name="EggNS.Shape.Card" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">20dp</item>
+    </style>
+    <style name="EggNS.BottomNavigation" parent="Widget.Material3.BottomNavigationView">
+        <item name="android:background">?android:attr/colorBackground</item>
+        <item name="backgroundTint">?android:attr/colorBackground</item>
+        <item name="android:elevation">0dp</item>
+        <item name="elevation">0dp</item>
+        <item name="itemIconTint">@color/eggns_nav_item</item>
+        <item name="itemTextColor">@color/eggns_nav_item</item>
+        <item name="itemIconSize">22dp</item>
+        <item name="itemRippleColor">@android:color/transparent</item>
+        <item name="itemActiveIndicatorStyle">@style/EggNS.BottomNavigation.Indicator</item>
+        <item name="itemTextAppearanceActive">@style/EggNS.Text.LabelSmall</item>
+        <item name="itemTextAppearanceInactive">@style/EggNS.Text.LabelSmall</item>
+        <item name="labelVisibilityMode">labeled</item>
+    </style>
+    <style name="EggNS.BottomNavigation.Indicator" parent="Widget.Material3.BottomNavigationView.ActiveIndicator">
+        <item name="android:color">@android:color/transparent</item>
+    </style>
+    <style name="EggNS.Chip" parent="Widget.Material3.Chip.Filter">
+        <item name="chipBackgroundColor">@color/eggns_chip_bg</item>
+        <item name="chipStrokeColor">@color/eggns_chip_stroke</item>
+        <item name="chipStrokeWidth">1dp</item>
+        <item name="chipCornerRadius">10dp</item>
+        <item name="chipMinHeight">34dp</item>
+        <item name="checkedIconVisible">false</item>
+        <item name="chipIconVisible">false</item>
+        <item name="android:textColor">@color/eggns_chip_text</item>
+        <item name="android:textAppearance">@style/EggNS.Text.LabelLarge</item>
+        <item name="ensureMinTouchTargetSize">false</item>
+    </style>
+    <style name="EggNS.IconButton" parent="">
+        <item name="android:layout_width">44dp</item>
+        <item name="android:layout_height">44dp</item>
+        <item name="android:background">?attr/selectableItemBackgroundBorderless</item>
+        <item name="android:scaleType">center</item>
+        <item name="tint">?attr/colorOnSurface</item>
+    </style>
 </resources>

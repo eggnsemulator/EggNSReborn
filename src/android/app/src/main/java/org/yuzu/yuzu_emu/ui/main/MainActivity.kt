@@ -21,6 +21,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.navigation.NavController
+import androidx.navigation.NavOptions
 import androidx.navigation.fragment.NavHostFragment
 import androidx.preference.PreferenceManager
 import com.google.android.material.color.MaterialColors
@@ -146,6 +147,7 @@ class MainActivity : AppCompatActivity(), ThemeProvider {
         val navHostFragment =
             supportFragmentManager.findFragmentById(R.id.fragment_container) as NavHostFragment
         setUpNavigation(navHostFragment.navController)
+        setUpBottomNavigation(navHostFragment.navController)
         if (savedInstanceState == null) {
             startEngineGame(intent)
         }
@@ -331,6 +333,48 @@ class MainActivity : AppCompatActivity(), ThemeProvider {
             navController.navigate(R.id.firstTimeSetupFragment)
             homeViewModel.navigatedToSetup = true
         }
+    }
+
+    private val topLevelDestinations =
+        setOf(R.id.homeFragment, R.id.gamesFragment, R.id.homeSettingsFragment)
+
+    // Home, Library and More are tabs of the bottom bar; "Add games" opens the folder picker.
+    private fun setUpBottomNavigation(navController: NavController) {
+        binding.bottomNavigation.setOnItemSelectedListener { item ->
+            if (item.itemId == R.id.nav_add_games) {
+                getGamesDirectory.launch(null)
+                return@setOnItemSelectedListener false
+            }
+            showTopLevelDestination(navController, item.itemId)
+            true
+        }
+        binding.bottomNavigation.setOnItemReselectedListener { }
+
+        navController.addOnDestinationChangedListener { _, destination, _ ->
+            val topLevel = destination.id in topLevelDestinations
+            binding.bottomNavigation.setVisible(topLevel)
+            binding.bottomNavigationDivider.setVisible(topLevel)
+            if (topLevel) {
+                binding.bottomNavigation.menu.findItem(destination.id)?.isChecked = true
+            }
+        }
+    }
+
+    private fun showTopLevelDestination(navController: NavController, destinationId: Int) {
+        if (navController.currentDestination?.id == destinationId) {
+            return
+        }
+        val options = NavOptions.Builder()
+            .setLaunchSingleTop(true)
+            .setPopUpTo(R.id.homeFragment, destinationId == R.id.homeFragment)
+            .build()
+        navController.navigate(destinationId, null, options)
+    }
+
+    fun showLibrary() {
+        val navHostFragment =
+            supportFragmentManager.findFragmentById(R.id.fragment_container) as NavHostFragment
+        showTopLevelDestination(navHostFragment.navController, R.id.gamesFragment)
     }
 
     private fun showStatusBarShade(visible: Boolean) {
