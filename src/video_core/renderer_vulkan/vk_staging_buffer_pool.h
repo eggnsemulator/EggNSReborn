@@ -1,0 +1,134 @@
+// SPDX-FileCopyrightText: Copyright 2026 Eden Emulator Project
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// SPDX-FileCopyrightText: Copyright 2022 yuzu Emulator Project
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#pragma once
+
+#include <climits>
+#include <vector>
+
+#include "common/common_types.h"
+#include "video_core/renderer_vulkan/vk_stream_ring.h"
+
+#include "video_core/vulkan_common/vulkan_memory_allocator.h"
+#include "video_core/vulkan_common/vulkan_wrapper.h"
+
+namespace Vulkan {
+
+class Device;
+class Scheduler;
+
+struct StagingBufferRef {
+    VkBuffer buffer;
+    VkDeviceAddress device_address;
+    VkDeviceSize offset;
+    std::span<u8> mapped_span;
+    MemoryUsage usage;
+    u32 log2_level;
+    u64 index;
+};
+
+class StagingBufferPool {
+public:
+    static constexpr size_t NUM_SYNCS = 16;
+
+    explicit StagingBufferPool(const Device& device, MemoryAllocator& memory_allocator,
+                               Scheduler& scheduler);
+    ~StagingBufferPool();
+
+    StagingBufferRef Request(size_t size, MemoryUsage usage, bool deferred = false);
+    void FreeDeferred(StagingBufferRef& ref);
+    /// Stamps a pooled buffer with the current tick, so it stays busy until the work recorded
+    /// with it is done.
+    void Touch(const StagingBufferRef& ref);
+    /// While held, a pooled buffer is neither reused nor freed; releasing it stamps it like Touch.
+    void SetMeshHeld(const StagingBufferRef& ref, bool held);
+
+    [[nodiscard]] VkBuffer StreamBuf() const noexcept {
+        return *stream_buffer;
+    }
+
+    void TickFrame();
+
+private:
+    struct StreamBufferCommit {
+        size_t upper_bound;
+        u64 tick;
+    };
+
+    struct StagingBuffer {
+        vk::Buffer buffer;
+        VkDeviceAddress device_address;
+        std::span<u8> mapped_span;
+        MemoryUsage usage;
+        u32 log2_level;
+        u64 index;
+        u64 tick = 0;
+        bool deferred{};
+        bool mesh_held{};
+
+        StagingBufferRef Ref() const noexcept {
+            return {
+                .buffer = *buffer,
+                .device_address = device_address,
+                .offset = 0,
+                .mapped_span = mapped_span,
+                .usage = usage,
+                .log2_level = log2_level,
+                .index = index,
+            };
+        }
+    };
+
+    struct StagingBuffers {
+        std::vector<StagingBuffer> entries;
+        size_t delete_index = 0;
+        size_t iterate_index = 0;
+    };
+
+    static constexpr size_t NUM_LEVELS = sizeof(size_t) * CHAR_BIT;
+    using StagingBuffersCache = std::array<StagingBuffers, NUM_LEVELS>;
+
+    StagingBufferRef GetStreamBuffer(size_t size);
+
+    StagingBufferRef GetStagingBuffer(size_t size, MemoryUsage usage, bool deferred = false);
+
+    std::optional<StagingBufferRef> TryGetReservedBuffer(size_t size, MemoryUsage usage,
+                                                         bool deferred);
+
+    StagingBufferRef CreateStagingBuffer(size_t size, MemoryUsage usage, bool deferred);
+
+    StagingBuffersCache& GetCache(MemoryUsage usage);
+
+    /// The pooled entry of `ref`, or null for the stream buffer and unpooled sizes.
+    StagingBuffer* FindEntry(const StagingBufferRef& ref);
+
+    void ReleaseCache(MemoryUsage usage);
+
+    void ReleaseLevel(StagingBuffersCache& cache, size_t log2);
+
+    const Device& device;
+    MemoryAllocator& memory_allocator;
+    Scheduler& scheduler;
+
+    vk::Buffer stream_buffer;
+    VkDeviceAddress stream_buffer_address{};
+    std::span<u8> stream_pointer;
+    VkDeviceSize stream_buffer_size;
+
+    StreamRing<NUM_SYNCS> stream_ring;
+
+    StagingBuffersCache device_local_cache;
+    StagingBuffersCache upload_cache;
+    StagingBuffersCache download_cache;
+
+    size_t current_delete_level = 0;
+    u64 buffer_index = 0;
+    u64 unique_ids{};
+    /// Current tick right after the staging cap's last finish.
+    u64 cap_finish_tick{};
+};
+
+} // namespace Vulkan

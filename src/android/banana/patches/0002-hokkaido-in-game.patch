@@ -1,0 +1,205 @@
+--- a/main/java/dev/nxnative/android/GameActivity.java
++++ b/main/java/dev/nxnative/android/GameActivity.java
+@@ -134,7 +134,7 @@
+         tag = overlayText(Gravity.TOP | Gravity.START, 1f);
+         tag.setText(Prefs.buildTag(this));
+         tag.setTypeface(Typeface.DEFAULT_BOLD);
+-        tag.setVisibility(overlayOn() && Prefs.overlayItem(this, "tag", titleId()) ? View.VISIBLE : View.GONE);
++        tag.setVisibility(!HokkaidoInGame.on() && overlayOn() && Prefs.overlayItem(this, "tag", titleId()) ? View.VISIBLE : View.GONE);
+         root.addView(tag, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.START));
+         // The log block may grow at most up to the tag's bottom edge (its top margin), so a long log never runs under the tag
+         tag.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+@@ -142,13 +142,14 @@
+             int top = b + ((FrameLayout.LayoutParams) tag.getLayoutParams()).topMargin;
+             if (lp.topMargin != top) { lp.topMargin = top; overlay.post(overlay::requestLayout); }
+         });
+-        fps = overlayText(Gravity.TOP | Gravity.END, 0.85f);
+-        root.addView(fps, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END));
++        int fpsCorner = HokkaidoInGame.on() ? Gravity.TOP | Gravity.START : Gravity.TOP | Gravity.END;   // Hokkaido's overlay: the items top left, no build tag
++        fps = overlayText(fpsCorner, 0.85f);
++        root.addView(fps, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, fpsCorner));
+         // The same two blocks for the host's present, which draws them into the game's images (Overlay.Block): the views show only when it does not
+         TextView tagPic = overlayText(Gravity.TOP | Gravity.START, 1f);
+         tagPic.setTypeface(Typeface.DEFAULT_BOLD);
+-        tagBlock = new Overlay.Block(0, tagPic);
+-        fpsBlock = new Overlay.Block(1, overlayText(Gravity.TOP | Gravity.END, 0.85f));
++        tagBlock = new Overlay.Block(HokkaidoInGame.on() ? 1 : 0, tagPic);
++        fpsBlock = new Overlay.Block(HokkaidoInGame.on() ? 0 : 1, overlayText(fpsCorner, 0.85f));
+         stats = new Overlay(this);
+         panel = new SidePanel(this, new SidePanel.Rows() {
+             @Override public void controls(LinearLayout box) { controls.controlRows(GameActivity.this, box); }
+@@ -178,7 +179,7 @@
+         });
+         handle.setContentDescription(Tx.s(R.string.game_open_the_in_game_panel));
+         handle.setOnClickListener(v -> panel.open());   // TalkBack's double tap
+-        root.addView(handle, root.indexOfChild(panel), new FrameLayout.LayoutParams(Math.round(20 * dp), Math.round(140 * dp), Gravity.END | Gravity.TOP));
++        if (!HokkaidoInGame.on()) root.addView(handle, root.indexOfChild(panel), new FrameLayout.LayoutParams(Math.round(20 * dp), Math.round(140 * dp), Gravity.END | Gravity.TOP));
+         // Auto with a gamepad connected, or Off: the handle goes with the controls (Back or a gamepad's Home button opens the menu, and the panel from it)
+         controls.onSwitch = v -> updateHandle(v);
+         controls.setMode(TouchControls.mode(this, id));
+@@ -193,8 +194,9 @@
+         pausedView.setBackgroundColor(0x99000000);
+         pausedView.setVisibility(View.GONE);
+         pausedView.setOnClickListener(v -> unpause());
++        HokkaidoInGame.stylePaused(pausedView);
+         root.addView(pausedView, root.indexOfChild(handle), new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+-        panelHint(root);
++        if (!HokkaidoInGame.on()) panelHint(root);
+         root.setOnApplyWindowInsetsListener((v, in) -> { insetOverlay(in); return in; });   // again whenever the insets change (a turn, a fold)
+         setContentView(root);
+         clean(Prefs.clean(this));   // the saved clean picture applies to the controls and the panel strip too, not only to the overlay/log settings
+@@ -231,6 +233,7 @@
+         t.setBackground(bg);
+         t.setClickable(false);
+         t.setFocusable(false);
++        HokkaidoInGame.styleOverlay(t);
+         return t;
+     }
+
+@@ -245,10 +248,15 @@
+         android.view.DisplayCutout cut = in.getDisplayCutout();
+         int cl = cut == null ? 0 : cut.getSafeInsetLeft(), ct = cut == null ? 0 : cut.getSafeInsetTop(), cr = cut == null ? 0 : cut.getSafeInsetRight();
+         int[] a = OverlayInset.topLeft(tl == null ? 0 : tl.getRadius(), cl, ct), b = OverlayInset.topRight(tr == null ? 0 : tr.getRadius(), cr, ct);
+-        tagBlock.inset(a[0], a[1], 0);
+-        fpsBlock.inset(0, b[1], b[0]);
+-        margins(tag, a[0], a[1], 0);
+-        margins(fps, 0, b[1], b[0]);
++        if (HokkaidoInGame.on()) {   // the items top left (onCreate)
++            fpsBlock.inset(a[0], a[1], 0);
++            margins(fps, a[0], a[1], 0);
++        } else {
++            tagBlock.inset(a[0], a[1], 0);
++            fpsBlock.inset(0, b[1], b[0]);
++            margins(tag, a[0], a[1], 0);
++            margins(fps, 0, b[1], b[0]);
++        }
+         int[] c = OverlayInset.topLeft(bl == null ? 0 : bl.getRadius(), cl, 0);   // the log block, bottom left: sideways by the corner, up by the same as a top one down
+         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) overlay.getLayoutParams();
+         if (lp.leftMargin != c[0] || lp.bottomMargin != c[1]) { lp.leftMargin = c[0]; lp.bottomMargin = c[1]; overlay.requestLayout(); }
+@@ -509,7 +517,7 @@
+     private void fpsTick() {
+         if (stopped || paused) { ui.postDelayed(this::fpsTick, 2000); return; }   // nothing to show: no readings (thermal, battery, the host's counters) while suspended
+         boolean on = overlayOn();
+-        CharSequence t = on ? stats.tick() : null, g = on && Prefs.overlayItem(this, "tag", titleId()) ? tag.getText() : null;
++        CharSequence t = on ? stats.tick() : null, g = on && !HokkaidoInGame.on() && Prefs.overlayItem(this, "tag", titleId()) ? tag.getText() : null;
+         boolean host = tagBlock.host(g) & fpsBlock.host(t);   // both every time: a block that is off empties its corner
+         fps.setVisibility(!host && t != null ? View.VISIBLE : View.GONE);
+         tag.setVisibility(!host && g != null ? View.VISIBLE : View.GONE);
+@@ -1464,6 +1472,7 @@
+
+     /** The game is paused (the in-game menu offers Resume instead of Pause) */
+     boolean paused() { return paused; }
++    TouchControls touchControls() { return controls; }   // for Hokkaido's in-game menu (HokkaidoInGame.Screen)
+
+     /** Continues a paused game: a tap on Paused, A or Start, or the in-game menu's Resume */
+     void unpause() {
+--- a/main/java/dev/nxnative/android/SidePanel.java
++++ b/main/java/dev/nxnative/android/SidePanel.java
+@@ -70,6 +70,8 @@
+     static final String[] TAB_NAMES = {"Performance", "Display", "Controls", "General"};
+     private static final int TAB_PERF = 0, TAB_DISPLAY = 1, TAB_CONTROLS = 2, TAB_GENERAL = 3;
+     private int tab = TAB_PERF;
++    /** Hokkaido's in-game menu (HokkaidoInGame), which shows the sections' rows in its own look; null: this panel shows them */
++    private final HokkaidoInGame.Menu hk;
+     private static final int FOCUS = 0xFFFFD54F;   // a controller's selection in the menu and the focus frame: a banana yellow, dark text on it
+     private static final int FRAME_RADIUS_DP = 14;   // the focus frame's corners, and the press highlight's of a row (rowRipple): one shape
+
+@@ -142,6 +144,12 @@
+         addView(menuSink, new LayoutParams(1, 1));
+         getViewTreeObserver().addOnGlobalFocusChangeListener(this::focusMoved);
+         setVisibility(GONE);
++        hk = a instanceof GameActivity ? HokkaidoInGame.menu((GameActivity) a, this) : null;
++        if (hk != null) {   // the rows are built as before, never shown here: Hokkaido's menu shows them (look)
++            removeAllViews();
++            addView(hk.view(), new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
++            setVisibility(VISIBLE);
++        }
+     }
+
+     /** The controller's confirm and back keys (PadPanel.confirmBack: the buttons that are the Switch's A and B in this game) */
+@@ -150,16 +158,20 @@
+     /** The drawer shows: the game gets no pad input (GameActivity) */
+     boolean isOpen() { return open || menuOpen; }
+     /** Back (GameActivity.onBackPressed): one level up. A section goes back to the menu, the menu back to the game; with nothing showing the menu opens */
+-    void back() { if (open) showMenu(); else if (menuOpen) close(); else openMenu(); }
++    void back() { if (hk != null) { if (open) close(); else open(); return; } if (open) showMenu(); else if (menuOpen) close(); else openMenu(); }
+     /** Opened or closed by a controller (GameActivity: Home, or − and + held): the menu, its first row selected, out of touch mode */
+-    void padToggle() { if (isOpen()) close(); else { openMenu(); menuSelect(0); } }
++    void padToggle() { if (hk != null) { if (open) close(); else { open(); hk.focus(); } return; } if (isOpen()) close(); else { openMenu(); menuSelect(0); } }
+
+     /** The drawer on the section that showed last (the on-screen controls' long press, the right edge's swipe) */
+-    void open() { showPage(tab); }
++    void open() {
++        if (hk != null) { if (!open) { open = true; hk.open(); } return; }   // its quick settings ask for a section (hokkaidoTab)
++        showPage(tab);
++    }
+
+     /** The drawer slides out: back to the game */
+     void close() {
+         if (!isOpen()) return;
++        if (hk != null) { open = menuOpen = false; hk.close(); return; }
+         open = menuOpen = false;
+         adjusting = null;
+         heldDir = stickHeld = PadPanel.NONE;
+@@ -172,6 +184,7 @@
+
+     /** The menu (Back, a controller's Home): the drawer slides in with no section, or a section that showed goes back to it */
+     void openMenu() {
++        if (hk != null) { open(); return; }
+         if (open) { showMenu(); return; }
+         if (menuOpen) return;
+         slideIn();
+@@ -406,6 +419,7 @@
+      * Every key but Back is the drawer's: false lets Back through
+      */
+     boolean padKey(KeyEvent e) {
++        if (hk != null) return hk.padKey(e, confirm, back);
+         int k = e.getKeyCode();
+         if (k == KeyEvent.KEYCODE_BACK) return false;   // the activity's Back (back())
+         padUse();
+@@ -436,6 +450,7 @@
+
+     /** A controller's sticks and hat while the panel is open: the hat or the left stick as a direction (PadPanel.stick), held like a D-pad key. The game gets none */
+     boolean padMotion(MotionEvent e) {
++        if (hk != null) return hk.padMotion(e);
+         if (e.getAction() != MotionEvent.ACTION_MOVE) return true;
+         padUse();
+         int d = PadPanel.stick(e.getAxisValue(MotionEvent.AXIS_HAT_X), e.getAxisValue(MotionEvent.AXIS_HAT_Y), stickHeld);
+@@ -617,8 +632,20 @@
+         showPage(k);
+     }
+
++    /** Hokkaido's quick settings show a section: its rows built for it (look), while the menu is open */
++    void hokkaidoTab(int k) {
++        if (!open) return;
++        tab = k;
++        padMade.clear();
++        box.removeAllViews();
++        build();
++        look();
++        refresh();
++    }
++
+     /** The panel's size and text size (Prefs.panelSize / panelText): the section's width, and every row's least height and text size, over what build() made */
+     private void look() {
++        if (hk != null) { hk.built(tab, box); return; }
+         float dp = getResources().getDisplayMetrics().density;
+         sizes();
+         look(box, PanelLook.textScale(Prefs.panelText(act)), PanelLook.rowPx(Prefs.panelSize(act), dp));
+@@ -682,7 +709,7 @@
+
+     /** The section's rows (TAB_NAMES); Performance's here: the frame rate cap, the Upscaler (with a render_cfg game's Upscaling quality and Graphics quality), the dynamic resolution and frame generation */
+     private void build() {
+-        if (stacked()) {   // the menu does not show beside it: the section's name at its top says where Back goes from
++        if (hk == null && stacked()) {   // the menu does not show beside it: the section's name at its top says where Back goes from
+             TextView t = head(Tx.arr(R.array.arr_panel_tabs)[tab]);
+             t.setTextSize(20);
+             t.setPadding(0, 0, 0, 0);
+@@ -896,6 +923,6 @@
+     /** General: the panel's own look, cheats, shaders, Hide everything and Pause when the game comes back */
+     private void general() {
+         note(Tx.s(R.string.game_the_game_runs_on_behind));
+-        panelRows();
++        if (hk == null) panelRows();   // Hokkaido's menu has a look of its own
+         cheatRows();
+         shaderRows();
