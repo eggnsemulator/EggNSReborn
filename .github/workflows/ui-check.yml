@@ -48,6 +48,13 @@ jobs:
           path: ${{ github.workspace }}/src/android/banana/build/banana
           key: android-banana-${{ hashFiles('src/android/banana/UPSTREAM.txt') }}
 
+      - name: Fetch SDL's Java sources
+        # The full build copies them from the SDL package during CMake configure.
+        run: |
+          git clone --depth 1 --branch release-3.4.8 https://github.com/libsdl-org/SDL.git "$RUNNER_TEMP/sdl"
+          mkdir -p externals/generated/sdl
+          cp -r "$RUNNER_TEMP/sdl/android-project/app/src/main/java" externals/generated/sdl/java
+
       - name: Compile Kotlin and link resources
         working-directory: src/android
         run: |
