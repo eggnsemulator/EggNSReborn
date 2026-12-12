@@ -206,7 +206,8 @@
         android:layout_height="match_parent"
         android:layout_gravity="end"
         android:focusedByDefault="true"
-        android:background="?attr/colorSurface"
+        android:background="?attr/colorSurfaceContainer"
+        app:drawerLayoutCornerSize="20dp"
         tools:visibility="gone">
 
         <include layout="@layout/layout_quick_settings" />
@@ -221,7 +222,15 @@
     android:focusedByDefault="true"
     app:headerLayout="@layout/header_in_game"
     app:menu="@menu/menu_in_game"
-    android:background="?attr/colorSurface"
+    android:background="?attr/colorSurfaceContainer"
+    app:drawerLayoutCornerSize="20dp"
+    app:itemIconTint="@color/eggns_drawer_item"
+    app:itemTextColor="@color/eggns_drawer_item"
+    app:itemTextAppearance="@style/EggNS.Text.BodyLarge"
+    app:itemShapeAppearance="@style/EggNS.Shape.Cover"
+    app:itemShapeInsetStart="12dp"
+    app:itemShapeInsetEnd="12dp"
+    app:itemIconSize="22dp"
     tools:visibility="gone" />
 
 </androidx.drawerlayout.widget.DrawerLayout>

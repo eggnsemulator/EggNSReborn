@@ -41,13 +41,16 @@
                     android:layout_gravity="bottom"
                     android:background="@drawable/eggns_banner_fade" />
 
-                <com.google.android.material.imageview.ShapeableImageView
+                <ImageView
                     android:id="@+id/image_game_screen"
                     android:layout_width="132dp"
                     android:layout_height="132dp"
                     android:layout_gravity="center"
+                    android:background="@drawable/eggns_icon_round"
+                    android:clipToOutline="true"
+                    android:importantForAccessibility="no"
+                    android:outlineProvider="background"
                     android:scaleType="centerCrop"
-                    app:shapeAppearance="@style/EggNS.Shape.Card"
                     tools:src="@drawable/default_icon" />
 
                 <FrameLayout
