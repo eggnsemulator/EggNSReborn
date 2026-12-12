@@ -30,14 +30,16 @@ Egg NS Reborn's app ID is `com.eggns.reborn`, so it installs next to Hokkaido in
 
 ## Look and feel
 
+Egg NS Reborn has a minimal dark interface: a Home screen with the game to continue and rows of your games, a Library with search and Switch / Switch 2 filters, a page for each game, and a More tab for settings. Tapping a game opens its page; a long press starts it straight away. The on-screen controller is drawn as see-through outlines so the game stays in view.
+
 | Color | Hex | Used for |
 |---|---|---|
-| Shell blue | `#22D3F2` | Primary: buttons, switches, highlights |
-| Chick yellow | `#FFC61B` | Secondary: accents, the title gradient, progress bars |
-| Shell red | `#FF6B6B` | Tertiary accents and errors |
-| Deep navy | `#0B0F16` | Background, splash screen and icon tile |
+| Background | `#1A1A1A` | Screens, splash screen and icon tile, with lighter greys for cards |
+| Red | `#FF5556` | The main action on each screen (Play, Continue) and the selected tab |
+| Blue | `#00CCED` | Only the Switch 2 label and finished setup steps |
+| Yellow | `#FFC61B` | Only the favorite star and warnings |
 
-Dark mode is the default. Settings › Theme still offers light mode, Material You and the other color sets.
+Text uses [Inter](https://github.com/rsms/inter) (SIL Open Font License). Dark mode is the default; Settings › Theme still offers light mode and the other color sets.
 
 ## Two engines
 
