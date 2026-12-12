@@ -57,4 +57,5 @@ jobs:
 
       - name: Show errors
         if: failure()
-        run: grep -E "^e: |error:|AAPT|FAILURE|What went wrong" -A3 ui-check.log | head -200 || true
+        run: |
+          grep -E "^e: |error:|AAPT|FAILURE|What went wrong" -A3 ui-check.log | head -200 || true
