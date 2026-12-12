@@ -294,7 +294,7 @@
     <color name="yuzu_shadow">#000000</color>
     <color name="yuzu_scrim">#000000</color>
 
-    <!-- Egg NS Reborn main screen title (HokkaidoTitleView): chick yellow to beak orange -->
+    <!-- Title text (HokkaidoTitleView): plain, no gradient -->
     <color name="hokkaido_title_top">#F2F2F2</color>
     <color name="hokkaido_title_bottom">#F2F2F2</color>
     <color name="hokkaido_progress_track">#33FF5556</color>
