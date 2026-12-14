@@ -176,11 +176,10 @@
         <item name="colorPrimary">@color/eden_primary</item>
         <item name="colorSurface">@color/eden_surface_container_high</item>
         <item name="colorSurfaceContainerHigh">@color/eden_surface_container_high</item>
-        <item name="colorSurfaceTint">@android:color/transparent</item>
         <item name="elevationOverlayEnabled">false</item>
         <item name="colorOnSurface">@color/eden_on_surface</item>
         <item name="colorOnSurfaceVariant">@color/eden_on_surface_variant</item>
-        <item name="materialAlertDialogStyle">@style/EggNS.Dialog</item>
+        <item name="alertDialogStyle">@style/EggNS.Dialog</item>
         <item name="materialAlertDialogTitleTextStyle">@style/EggNS.Dialog.Title</item>
         <item name="materialAlertDialogBodyTextStyle">@style/EggNS.Dialog.Body</item>
         <item name="colorSecondary">@color/eden_secondary</item>
