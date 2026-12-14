@@ -3,6 +3,9 @@ name: android
 
 on:
   push:
+    # wip/ branches get the quick ui-check only: no APK build, no release.
+    branches-ignore:
+      - "wip/**"
   workflow_dispatch:
 
 concurrency:

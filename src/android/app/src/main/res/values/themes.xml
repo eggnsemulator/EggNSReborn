@@ -25,8 +25,7 @@
         <item name="android:enforceNavigationBarContrast">false</item>
         <!-- Popup menu theme -->
         <item name="popupMenuStyle">@style/YuzuPopupMenu</item>
-        <item name="android:fontFamily">@font/inter</item>
-        <item name="fontFamily">@font/inter</item>
+        <item name="android:textViewStyle">@style/EggNS.TextView</item>
         <item name="textAppearanceDisplayLarge">@style/EggNS.Text.DisplayLarge</item>
         <item name="textAppearanceDisplayMedium">@style/EggNS.Text.DisplayMedium</item>
         <item name="textAppearanceDisplaySmall">@style/EggNS.Text.DisplaySmall</item>
@@ -97,8 +96,7 @@
         <item name="popupMenuStyle">@style/EdenPopupMenu</item>
         <item name="android:textColorPrimary">@color/eden_on_background</item>
         <item name="android:itemTextAppearance">@style/EggNS.Text.BodyLarge</item>
-        <item name="android:fontFamily">@font/inter</item>
-        <item name="fontFamily">@font/inter</item>
+        <item name="android:textViewStyle">@style/EggNS.TextView</item>
         <item name="textAppearanceDisplayLarge">@style/EggNS.Text.DisplayLarge</item>
         <item name="textAppearanceDisplayMedium">@style/EggNS.Text.DisplayMedium</item>
         <item name="textAppearanceDisplaySmall">@style/EggNS.Text.DisplaySmall</item>

@@ -91,8 +91,8 @@
                     android:visibility="gone">
 
                     <ImageView
-                        android:layout_width="76dp"
-                        android:layout_height="94dp"
+                        android:layout_width="120dp"
+                        android:layout_height="148dp"
                         android:importantForAccessibility="no"
                         android:scaleType="fitCenter"
                         android:src="@drawable/ic_yuzu" />
