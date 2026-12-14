@@ -53,6 +53,9 @@ class SetupFragment : Fragment() {
 
     private var hasBeenWarned = false
 
+    // Android 13+ asks for notifications on a page of its own before the checklist.
+    private var showingNotificationsPage = false
+
     private class Step(
         val titleId: Int,
         val hintId: Int,
@@ -69,13 +72,21 @@ class SetupFragment : Fragment() {
 
     companion object {
         private const val KEY_HAS_BEEN_WARNED = "HasBeenWarned"
+        private const val KEY_NOTIFICATIONS_PAGE = "NotificationsPage"
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         exitTransition = MaterialFadeThrough()
         hasBeenWarned = savedInstanceState?.getBoolean(KEY_HAS_BEEN_WARNED) ?: false
+        showingNotificationsPage = savedInstanceState?.getBoolean(KEY_NOTIFICATIONS_PAGE)
+            ?: (canAskForNotifications() && !notificationsEnabled())
     }
+
+    private fun canAskForNotifications() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+
+    private fun notificationsEnabled() =
+        NotificationManagerCompat.from(YuzuApplication.appContext).areNotificationsEnabled()
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -93,7 +104,13 @@ class SetupFragment : Fragment() {
             viewLifecycleOwner,
             object : OnBackPressedCallback(true) {
                 override fun handleOnBackPressed() {
-                    requireActivity().finish()
+                    if (!showingNotificationsPage && canAskForNotifications() &&
+                        !notificationsEnabled()
+                    ) {
+                        showPage(notifications = true)
+                    } else {
+                        requireActivity().finish()
+                    }
                 }
             }
         )
@@ -106,7 +123,15 @@ class SetupFragment : Fragment() {
             resetState = { homeViewModel.setGamesDirSelected(false) }
         ) { if (it) refreshSteps() }
 
-        binding.buttonContinue.setOnClickListener { onContinue() }
+        binding.buttonContinue.setOnClickListener {
+            if (showingNotificationsPage) {
+                permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            } else {
+                onContinue()
+            }
+        }
+        binding.buttonSecondary.setOnClickListener { showPage(notifications = false) }
+        showPage(showingNotificationsPage)
 
         // Installs report back through dialogs: refresh the checklist when one closes.
         requireActivity().supportFragmentManager
@@ -132,6 +157,7 @@ class SetupFragment : Fragment() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putBoolean(KEY_HAS_BEEN_WARNED, hasBeenWarned)
+        outState.putBoolean(KEY_NOTIFICATIONS_PAGE, showingNotificationsPage)
     }
 
     override fun onDestroyView() {
@@ -191,20 +217,6 @@ class SetupFragment : Fragment() {
                 warningHelpLinkId = R.string.add_games_warning_help
             )
         )
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            add(
-                Step(
-                    R.string.notifications,
-                    R.string.eggns_setup_notifications_hint,
-                    R.string.eggns_setup_allow,
-                    optional = true,
-                    action = { permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) },
-                    isComplete = {
-                        NotificationManagerCompat.from(requireContext()).areNotificationsEnabled()
-                    }
-                )
-            )
-        }
         add(
             Step(
                 R.string.lossless_scaling,
@@ -266,11 +278,25 @@ class SetupFragment : Fragment() {
             )
 
             row.stepAction.setText(if (done) R.string.eggns_setup_done else step.actionId)
-            row.stepAction.isEnabled = !done || step.titleId != R.string.notifications
             row.stepAction.setOnClickListener { step.action() }
             row.stepRoot.setOnClickListener { step.action() }
 
             container.addView(row.root)
+        }
+    }
+
+    private fun showPage(notifications: Boolean) {
+        if (_binding == null) return
+        showingNotificationsPage = notifications
+        binding.pageNotifications.setVisible(notifications)
+        binding.pageChecklist.setVisible(!notifications)
+        binding.buttonSecondary.setVisible(notifications)
+        binding.buttonContinue.setText(
+            if (notifications) R.string.eggns_notifications_title else R.string.eggns_continue
+        )
+        binding.setupScroll.scrollTo(0, 0)
+        if (!notifications) {
+            refreshSteps()
         }
     }
 
@@ -291,7 +317,7 @@ class SetupFragment : Fragment() {
 
     private val permissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) {
-            refreshSteps()
+            showPage(notifications = false)
             if (!it && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                 !shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)
             ) {
@@ -378,10 +404,9 @@ class SetupFragment : Fragment() {
         ) { _: View, windowInsets: WindowInsetsCompat ->
             val barInsets = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars())
             val cutoutInsets = windowInsets.getInsets(WindowInsetsCompat.Type.displayCutout())
-            binding.setupContent.updatePadding(
-                top = barInsets.top + cutoutInsets.top,
-                bottom = barInsets.bottom + cutoutInsets.bottom
-            )
+            val spacing = resources.getDimensionPixelSize(R.dimen.spacing_large)
+            binding.setupContent.updatePadding(top = barInsets.top + cutoutInsets.top + spacing)
+            binding.setupFooter.updatePadding(bottom = barInsets.bottom + cutoutInsets.bottom + spacing)
             binding.root.updatePadding(
                 left = barInsets.left + cutoutInsets.left,
                 right = barInsets.right + cutoutInsets.right
