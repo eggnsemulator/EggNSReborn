@@ -45,4 +45,5 @@
     <string name="eggns_notifications_title">Allow notifications</string>
     <string name="eggns_notifications_body">Egg NS Reborn shows a notification while a game is running. You can change this later in Android settings.</string>
     <string name="eggns_not_now">Not now</string>
+    <string name="eggns_loading_games">Looking for games…</string>
 </resources>

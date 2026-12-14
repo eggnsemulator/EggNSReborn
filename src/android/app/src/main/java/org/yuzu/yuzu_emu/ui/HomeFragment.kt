@@ -104,6 +104,8 @@ class HomeFragment : Fragment() {
         val featured = recent.firstOrNull() ?: games.firstOrNull()
 
         binding.cardEmpty.setVisible(games.isEmpty() && !loading)
+        binding.loadingState.setVisible(games.isEmpty() && loading)
+        binding.loadingBar.setVisible(games.isNotEmpty() && loading)
         binding.labelContinue.setVisible(featured != null)
         binding.cardContinue.setVisible(featured != null)
         if (featured != null) {

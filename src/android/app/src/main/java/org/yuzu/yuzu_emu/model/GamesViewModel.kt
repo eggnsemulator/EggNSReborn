@@ -30,6 +30,7 @@ class GamesViewModel : ViewModel() {
     private val _isReloading = MutableStateFlow(false)
 
     private val reloading = AtomicBoolean(false)
+    private val pendingReload = AtomicBoolean(false)
 
     val shouldSwapData: StateFlow<Boolean> get() = _shouldSwapData
     private val _shouldSwapData = MutableStateFlow(false)
@@ -98,6 +99,10 @@ class GamesViewModel : ViewModel() {
 
     fun reloadGames(directoriesChanged: Boolean, firstStartup: Boolean = false) {
         if (reloading.get()) {
+            // A folder added during a scan must not be skipped: scan again when this one ends.
+            if (directoriesChanged) {
+                pendingReload.set(true)
+            }
             return
         }
         reloading.set(true)
@@ -142,17 +147,23 @@ class GamesViewModel : ViewModel() {
                     _isReloading.value = false
                 }
             }
+            if (pendingReload.getAndSet(false)) {
+                reloadGames(directoriesChanged = true)
+            }
         }
     }
 
     fun addFolder(gameDir: GameDir, savedFromGameFragment: Boolean) =
         viewModelScope.launch {
+            val isFirstTimeSetup = PreferenceManager.getDefaultSharedPreferences(YuzuApplication.appContext)
+                .getBoolean(org.yuzu.yuzu_emu.features.settings.model.Settings.PREF_FIRST_APP_LAUNCH, true)
             withContext(Dispatchers.IO) {
                 when (gameDir.type) {
                     DirectoryType.GAME -> {
                         NativeConfig.addGameDir(gameDir)
-                        val isFirstTimeSetup = PreferenceManager.getDefaultSharedPreferences(YuzuApplication.appContext)
-                            .getBoolean(org.yuzu.yuzu_emu.features.settings.model.Settings.PREF_FIRST_APP_LAUNCH, true)
+                        // Save right away: a folder added from Home or the bottom bar was
+                        // otherwise lost when the app restarted.
+                        NativeConfig.saveGlobalConfig()
                         getGameDirsAndExternalContent(!isFirstTimeSetup)
                     }
                     DirectoryType.EXTERNAL_CONTENT -> {
@@ -163,8 +174,7 @@ class GamesViewModel : ViewModel() {
                 }
             }
 
-            if (savedFromGameFragment) {
-                NativeConfig.saveGlobalConfig()
+            if (savedFromGameFragment || !isFirstTimeSetup) {
                 Toast.makeText(
                     YuzuApplication.appContext,
                     R.string.add_directory_success,
