@@ -27,13 +27,13 @@
 
             <com.google.android.material.textview.MaterialTextView
                 android:id="@+id/setting_title"
-                style="@style/TextAppearance.Material3.TitleSmall"
+                style="@style/EggNS.Text.TitleSmall"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content" />
 
             <com.google.android.material.textview.MaterialTextView
                 android:id="@+id/setting_value"
-                style="@style/TextAppearance.Material3.BodySmall"
+                style="@style/EggNS.Text.BodySmall"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
@@ -83,14 +83,14 @@
 
             <com.google.android.material.textview.MaterialTextView
                 android:id="@+id/slider_title"
-                style="@style/TextAppearance.Material3.TitleSmall"
+                style="@style/EggNS.Text.TitleSmall"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1" />
 
             <com.google.android.material.textview.MaterialTextView
                 android:id="@+id/slider_value_display"
-                style="@style/TextAppearance.Material3.BodySmall"
+                style="@style/EggNS.Text.BodySmall"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:textColor="?attr/colorOnSurfaceVariant" />
@@ -124,7 +124,7 @@
 
         <com.google.android.material.textview.MaterialTextView
             android:id="@+id/switch_title"
-            style="@style/TextAppearance.Material3.TitleSmall"
+            style="@style/EggNS.Text.TitleSmall"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1" />

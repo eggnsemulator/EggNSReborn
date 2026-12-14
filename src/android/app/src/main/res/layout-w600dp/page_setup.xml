@@ -48,7 +48,7 @@
 
         <com.google.android.material.textview.MaterialTextView
             android:id="@+id/text_description"
-            style="@style/TextAppearance.Material3.TitleLarge"
+            style="@style/EggNS.Text.TitleLarge"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:paddingHorizontal="16dp"

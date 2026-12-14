@@ -21,7 +21,7 @@
 
         <com.google.android.material.textview.MaterialTextView
             android:id="@+id/path"
-            style="@style/TextAppearance.Material3.BodyLarge"
+            style="@style/EggNS.Text.BodyLarge"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_gravity="center_vertical|start"
@@ -35,7 +35,7 @@
 
         <com.google.android.material.textview.MaterialTextView
             android:id="@+id/type_indicator"
-            style="@style/TextAppearance.Material3.LabelSmall"
+            style="@style/EggNS.Text.LabelSmall"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"

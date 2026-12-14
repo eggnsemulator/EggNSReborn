@@ -15,14 +15,14 @@
 
         <com.google.android.material.textview.MaterialTextView
             android:id="@+id/fx_slider_title"
-            style="@style/TextAppearance.Material3.TitleSmall"
+            style="@style/EggNS.Text.TitleSmall"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1" />
 
         <com.google.android.material.textview.MaterialTextView
             android:id="@+id/fx_slider_value"
-            style="@style/TextAppearance.Material3.BodySmall"
+            style="@style/EggNS.Text.BodySmall"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="8dp"

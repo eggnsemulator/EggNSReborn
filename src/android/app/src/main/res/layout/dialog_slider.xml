@@ -7,7 +7,7 @@
 
     <com.google.android.material.textview.MaterialTextView
         android:id="@+id/text_value"
-        style="@style/TextAppearance.Material3.LabelMedium"
+        style="@style/EggNS.Text.LabelMedium"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_alignParentTop="true"

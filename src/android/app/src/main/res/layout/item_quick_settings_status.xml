@@ -25,7 +25,7 @@
 
         <com.google.android.material.textview.MaterialTextView
             android:id="@+id/status_text"
-            style="@style/TextAppearance.Material3.TitleSmall"
+            style="@style/EggNS.Text.TitleSmall"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"

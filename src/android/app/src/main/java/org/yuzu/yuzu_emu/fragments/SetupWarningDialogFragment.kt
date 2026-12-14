@@ -52,7 +52,7 @@ class SetupWarningDialogFragment : DialogFragment() {
             }
         }
 
-        builder.setTitle("Warning")
+        builder.setTitle(R.string.eggns_warning)
         builder.setMessage(messageBuilder.toString().trim())
 
         if (helpLinkIds.any { it != 0 }) {

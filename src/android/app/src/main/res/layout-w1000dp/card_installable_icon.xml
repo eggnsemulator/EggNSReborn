@@ -39,7 +39,7 @@
 
                 <com.google.android.material.textview.MaterialTextView
                     android:id="@+id/title"
-                    style="@style/TextAppearance.Material3.TitleMedium"
+                    style="@style/EggNS.Text.TitleMedium"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:text="@string/user_data"
@@ -47,7 +47,7 @@
 
                 <com.google.android.material.textview.MaterialTextView
                     android:id="@+id/description"
-                    style="@style/TextAppearance.Material3.BodyMedium"
+                    style="@style/EggNS.Text.BodyMedium"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="6dp"

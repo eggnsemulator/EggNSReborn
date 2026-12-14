@@ -28,4 +28,18 @@
     <string name="eggns_shortcut">Shortcut</string>
     <string name="eggns_sort">Sort</string>
     <string name="eggns_view">Change view</string>
+    <string name="eggns_setup_welcome">Welcome to Egg NS Reborn</string>
+    <string name="eggns_setup_subtitle">A few quick steps before your first game.</string>
+    <string name="eggns_setup_select">Select</string>
+    <string name="eggns_setup_allow">Allow</string>
+    <string name="eggns_setup_done">Done</string>
+    <string name="eggns_setup_optional">Optional</string>
+    <string name="eggns_continue">Continue</string>
+    <string name="eggns_setup_footnote">Games, keys and firmware are not included. Use files dumped from hardware you own.</string>
+    <string name="eggns_setup_keys_hint">prod.keys from your console</string>
+    <string name="eggns_setup_firmware_hint">A firmware .zip dumped from your console</string>
+    <string name="eggns_setup_games_hint">The folder that holds your game files</string>
+    <string name="eggns_setup_notifications_hint">Shows when a game is running</string>
+    <string name="eggns_setup_lossless_hint">Frame generation with your own Lossless.dll</string>
+    <string name="eggns_warning">Before you continue</string>
 </resources>

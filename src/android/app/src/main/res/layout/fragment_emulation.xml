@@ -69,7 +69,7 @@
 
                         <com.google.android.material.textview.MaterialTextView
                             android:id="@+id/loading_title"
-                            style="@style/TextAppearance.Material3.TitleMedium"
+                            style="@style/EggNS.Text.TitleMedium"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:ellipsize="marquee"
@@ -81,7 +81,7 @@
 
                         <com.google.android.material.textview.MaterialTextView
                             android:id="@+id/loading_text"
-                            style="@style/TextAppearance.Material3.TitleSmall"
+                            style="@style/EggNS.Text.TitleSmall"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="4dp"
@@ -174,7 +174,7 @@
 
             <com.google.android.material.textview.MaterialTextView
                 android:id="@+id/show_stats_overlay_text"
-                style="@style/TextAppearance.Material3.BodySmall"
+                style="@style/EggNS.Text.BodySmall"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:clickable="false"
@@ -186,7 +186,7 @@
 
             <com.google.android.material.textview.MaterialTextView
                 android:id="@+id/show_soc_overlay_text"
-                style="@style/TextAppearance.Material3.BodySmall"
+                style="@style/EggNS.Text.BodySmall"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:clickable="false"

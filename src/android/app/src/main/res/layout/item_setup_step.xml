@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/step_root"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="?attr/selectableItemBackground"
+    android:gravity="center_vertical"
+    android:minHeight="68dp"
+    android:orientation="horizontal"
+    android:paddingVertical="12dp"
+    android:paddingStart="16dp"
+    android:paddingEnd="12dp">
+
+    <FrameLayout
+        android:layout_width="30dp"
+        android:layout_height="30dp">
+
+        <TextView
+            android:id="@+id/step_number"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@drawable/eggns_step_current"
+            android:gravity="center"
+            android:textAppearance="@style/EggNS.Text.LabelLarge"
+            android:textColor="?attr/colorPrimary"
+            tools:text="2" />
+
+        <ImageView
+            android:id="@+id/step_check"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@drawable/eggns_step_done"
+            android:importantForAccessibility="no"
+            android:padding="8dp"
+            android:src="@drawable/ic_eggns_check"
+            android:tint="@color/eggns_switch2"
+            android:visibility="gone" />
+    </FrameLayout>
+
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="14dp"
+        android:layout_weight="1"
+        android:orientation="vertical">
+
+        <TextView
+            android:id="@+id/step_title"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textAppearance="@style/EggNS.Text.TitleMedium"
+            android:textColor="?attr/colorOnSurface"
+            android:textSize="15sp"
+            tools:text="Install firmware" />
+
+        <TextView
+            android:id="@+id/step_description"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:textAppearance="@style/EggNS.Text.BodySmall"
+            android:textColor="?attr/colorOnSurfaceVariant"
+            android:textSize="13sp"
+            tools:text="A firmware .zip dumped from your console" />
+    </LinearLayout>
+
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/step_action"
+        style="@style/Widget.Material3.Button.OutlinedButton"
+        android:layout_width="wrap_content"
+        android:layout_height="38dp"
+        android:layout_marginStart="8dp"
+        android:insetTop="0dp"
+        android:insetBottom="0dp"
+        android:minWidth="0dp"
+        android:paddingHorizontal="14dp"
+        android:textAllCaps="false"
+        android:textAppearance="@style/EggNS.Text.LabelLarge"
+        android:textColor="?attr/colorOnSurface"
+        app:cornerRadius="10dp"
+        app:strokeColor="?attr/colorOutlineVariant"
+        tools:text="Select" />
+</LinearLayout>

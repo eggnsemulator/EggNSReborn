@@ -36,7 +36,7 @@
                     android:layout_weight="1"
                     android:gravity="center"
                     android:text="@string/multiplayer_room_browser"
-                    android:textAppearance="@style/TextAppearance.Material3.TitleLarge"
+                    android:textAppearance="@style/EggNS.Text.TitleLarge"
                     android:textColor="?attr/colorOnSurface" />
 
                 <FrameLayout
@@ -225,7 +225,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="@string/multiplayer_no_rooms_found"
-            android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
+            android:textAppearance="@style/EggNS.Text.TitleMedium"
             android:textColor="?attr/colorOnSurface" />
 
         <TextView
@@ -233,7 +233,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
             android:text="@string/multiplayer_tap_refresh_to_check_again"
-            android:textAppearance="@style/TextAppearance.Material3.BodyMedium"
+            android:textAppearance="@style/EggNS.Text.BodyMedium"
             android:textColor="?attr/colorOnSurface" />
 
         <com.google.android.material.button.MaterialButton
