@@ -13,6 +13,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import org.yuzu.yuzu_emu.NativeLibrary
@@ -31,6 +33,9 @@ class GamesViewModel : ViewModel() {
 
     private val reloading = AtomicBoolean(false)
     private val pendingReload = AtomicBoolean(false)
+
+    // The game folder list lives in native config: changing it, saving it and scanning it take turns.
+    private val folderLock = Mutex()
 
     val shouldSwapData: StateFlow<Boolean> get() = _shouldSwapData
     private val _shouldSwapData = MutableStateFlow(false)
@@ -135,7 +140,7 @@ class GamesViewModel : ViewModel() {
                         }
                     }
 
-                    setGames(GameHelper.getGames())
+                    setGames(folderLock.withLock { GameHelper.getGames() })
                     _needsAllFilesAccess.value = GameHelper.looseExeFSNeedAllFilesAccess
                     _shouldScrollAfterReload.value = true
 
@@ -157,13 +162,18 @@ class GamesViewModel : ViewModel() {
         viewModelScope.launch {
             val isFirstTimeSetup = PreferenceManager.getDefaultSharedPreferences(YuzuApplication.appContext)
                 .getBoolean(org.yuzu.yuzu_emu.features.settings.model.Settings.PREF_FIRST_APP_LAUNCH, true)
+            if (gameDir.type == DirectoryType.GAME) {
+                // Add and save right away, on the main thread and never during a scan. A folder
+                // added from Home or the bottom bar was otherwise lost when the app restarted.
+                folderLock.withLock {
+                    NativeConfig.addGameDir(gameDir)
+                    NativeConfig.saveGlobalConfig()
+                }
+            }
+
             withContext(Dispatchers.IO) {
                 when (gameDir.type) {
                     DirectoryType.GAME -> {
-                        NativeConfig.addGameDir(gameDir)
-                        // Save right away: a folder added from Home or the bottom bar was
-                        // otherwise lost when the app restarted.
-                        NativeConfig.saveGlobalConfig()
                         getGameDirsAndExternalContent(!isFirstTimeSetup)
                     }
                     DirectoryType.EXTERNAL_CONTENT -> {

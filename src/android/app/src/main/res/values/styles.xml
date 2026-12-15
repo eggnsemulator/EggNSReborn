@@ -342,38 +342,38 @@
 
     <!-- Egg NS Reborn type scale: Inter -->
     <style name="EggNS.Text.DisplayLarge" parent="TextAppearance.Material3.DisplayLarge">
-        <item name="android:fontFamily">@font/inter_bold</item>
-        <item name="fontFamily">@font/inter_bold</item>
+        <item name="android:fontFamily">@font/inter_semibold</item>
+        <item name="fontFamily">@font/inter_semibold</item>
         <item name="android:letterSpacing">-0.02</item>
     </style>
     <style name="EggNS.Text.DisplayMedium" parent="TextAppearance.Material3.DisplayMedium">
-        <item name="android:fontFamily">@font/inter_bold</item>
-        <item name="fontFamily">@font/inter_bold</item>
+        <item name="android:fontFamily">@font/inter_semibold</item>
+        <item name="fontFamily">@font/inter_semibold</item>
         <item name="android:letterSpacing">-0.02</item>
     </style>
     <style name="EggNS.Text.DisplaySmall" parent="TextAppearance.Material3.DisplaySmall">
-        <item name="android:fontFamily">@font/inter_bold</item>
-        <item name="fontFamily">@font/inter_bold</item>
+        <item name="android:fontFamily">@font/inter_semibold</item>
+        <item name="fontFamily">@font/inter_semibold</item>
         <item name="android:letterSpacing">-0.02</item>
     </style>
     <style name="EggNS.Text.HeadlineLarge" parent="TextAppearance.Material3.HeadlineLarge">
-        <item name="android:fontFamily">@font/inter_bold</item>
-        <item name="fontFamily">@font/inter_bold</item>
+        <item name="android:fontFamily">@font/inter_semibold</item>
+        <item name="fontFamily">@font/inter_semibold</item>
         <item name="android:letterSpacing">-0.02</item>
     </style>
     <style name="EggNS.Text.HeadlineMedium" parent="TextAppearance.Material3.HeadlineMedium">
-        <item name="android:fontFamily">@font/inter_bold</item>
-        <item name="fontFamily">@font/inter_bold</item>
+        <item name="android:fontFamily">@font/inter_semibold</item>
+        <item name="fontFamily">@font/inter_semibold</item>
         <item name="android:letterSpacing">-0.02</item>
     </style>
     <style name="EggNS.Text.HeadlineSmall" parent="TextAppearance.Material3.HeadlineSmall">
-        <item name="android:fontFamily">@font/inter_bold</item>
-        <item name="fontFamily">@font/inter_bold</item>
+        <item name="android:fontFamily">@font/inter_semibold</item>
+        <item name="fontFamily">@font/inter_semibold</item>
         <item name="android:letterSpacing">-0.01</item>
     </style>
     <style name="EggNS.Text.TitleLarge" parent="TextAppearance.Material3.TitleLarge">
-        <item name="android:fontFamily">@font/inter_bold</item>
-        <item name="fontFamily">@font/inter_bold</item>
+        <item name="android:fontFamily">@font/inter_semibold</item>
+        <item name="fontFamily">@font/inter_semibold</item>
         <item name="android:letterSpacing">-0.01</item>
     </style>
     <style name="EggNS.Text.TitleMedium" parent="TextAppearance.Material3.TitleMedium">
@@ -402,8 +402,8 @@
         <item name="android:letterSpacing">0</item>
     </style>
     <style name="EggNS.Text.LabelLarge" parent="TextAppearance.Material3.LabelLarge">
-        <item name="android:fontFamily">@font/inter_bold</item>
-        <item name="fontFamily">@font/inter_bold</item>
+        <item name="android:fontFamily">@font/inter_semibold</item>
+        <item name="fontFamily">@font/inter_semibold</item>
         <item name="android:letterSpacing">0</item>
     </style>
     <style name="EggNS.Text.LabelMedium" parent="TextAppearance.Material3.LabelMedium">

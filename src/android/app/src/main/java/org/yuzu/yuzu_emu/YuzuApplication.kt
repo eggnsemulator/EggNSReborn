@@ -19,6 +19,7 @@ import javax.net.ssl.X509TrustManager
 import android.content.res.Configuration
 import android.os.LocaleList
 import org.yuzu.yuzu_emu.features.settings.model.IntSetting
+import org.yuzu.yuzu_emu.utils.CrashReporter
 import org.yuzu.yuzu_emu.utils.DirectoryInitialization
 import org.yuzu.yuzu_emu.utils.DocumentsTree
 import org.yuzu.yuzu_emu.utils.GameEngine
@@ -67,6 +68,7 @@ class YuzuApplication : Application() {
             return
         }
         application = this
+        CrashReporter.install(this)
         documentsTree = DocumentsTree()
         DirectoryInitialization.start()
 

@@ -46,4 +46,8 @@
     <string name="eggns_notifications_body">Egg NS Reborn shows a notification while a game is running. You can change this later in Android settings.</string>
     <string name="eggns_not_now">Not now</string>
     <string name="eggns_loading_games">Looking for games…</string>
+    <string name="eggns_crash_title">Egg NS Reborn closed unexpectedly</string>
+    <string name="eggns_crash_body">Copy this report and send it with your bug report. It holds no personal data beyond your phone model.</string>
+    <string name="eggns_crash_copy">Copy report</string>
+    <string name="eggns_crash_copied">Crash report copied</string>
 </resources>

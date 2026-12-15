@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Inter (SIL Open Font License 1.1), subset to Latin, Greek and Cyrillic. See dist/eggns/Inter-LICENSE.txt. -->
+<!-- Inter (SIL Open Font License 1.1), subset to Latin, Greek and Cyrillic; weights 400, 500 and 600. See dist/eggns/Inter-LICENSE.txt. -->
 <font-family xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto">
     <font android:font="@font/inter_regular" android:fontStyle="normal" android:fontWeight="400"
@@ -8,6 +8,7 @@
         app:font="@font/inter_medium" app:fontStyle="normal" app:fontWeight="500" />
     <font android:font="@font/inter_semibold" android:fontStyle="normal" android:fontWeight="600"
         app:font="@font/inter_semibold" app:fontStyle="normal" app:fontWeight="600" />
-    <font android:font="@font/inter_bold" android:fontStyle="normal" android:fontWeight="700"
-        app:font="@font/inter_bold" app:fontStyle="normal" app:fontWeight="700" />
+    <!-- Nothing in the app is heavier than SemiBold: "bold" text uses SemiBold too. -->
+    <font android:font="@font/inter_semibold" android:fontStyle="normal" android:fontWeight="700"
+        app:font="@font/inter_semibold" app:fontStyle="normal" app:fontWeight="700" />
 </font-family>
