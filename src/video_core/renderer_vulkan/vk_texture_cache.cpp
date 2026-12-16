@@ -1179,6 +1179,7 @@ void BlitScale(Scheduler& scheduler, VkImage src_image, VkImage dst_image, const
     const VkFilter vk_filter = is_bilinear ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
 
     scheduler.RequestOutsideRenderPassOperationContext();
+    scheduler.TraceInternal("BlitScale");
     scheduler.Record([dst_image, src_image, extent, resources, aspect_mask, resolution, is_2d,
                       vk_filter, up_scaling](vk::CommandBuffer cmdbuf) {
         const u32 scaled_width = resolution.ScaleUp(extent.width);
@@ -1745,6 +1746,7 @@ void TextureCacheRuntime::ReinterpretImage(Image& dst, Image& src,
     const VkImage dst_image = dst.Handle();
     const VkImage src_image = src.Handle();
     scheduler.RequestOutsideRenderPassOperationContext();
+    scheduler.TraceInternal("TextureCacheRuntime::ReinterpretImage");
     scheduler.Record([dst_image, src_image, copy_buffer, src_aspect_mask, dst_aspect_mask,
                       vk_in_copies, vk_out_copies](vk::CommandBuffer cmdbuf) {
         RangedBarrierRange dst_range;
@@ -1992,6 +1994,7 @@ void TextureCacheRuntime::DrawUpscaledOutput(Framebuffer* dst_framebuffer, VkIma
     blit_image_helper.BlitColor(dst_framebuffer, view, output, sampler, region, region,
                                 {extent.width, extent.height, 1});
     scheduler.RequestOutsideRenderPassOperationContext();
+    scheduler.TraceInternal("TextureCacheRuntime::DrawUpscaledOutput");
     scheduler.Record([output](vk::CommandBuffer cmdbuf) {
         const VkImageMemoryBarrier barrier{
             .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
@@ -2236,6 +2239,7 @@ bool TextureCacheRuntime::TemporalUpscale(Framebuffer* dst_framebuffer, ImageVie
     if (reset) {
         // New history images have no contents yet; the first frame does not use what it reads.
         scheduler.RequestOutsideRenderPassOperationContext();
+        scheduler.TraceInternal("TextureCacheRuntime::TemporalUpscale");
         scheduler.Record([history, next_history, barrier](vk::CommandBuffer cmdbuf) {
             constexpr VkAccessFlags access = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
             const std::array barriers{
@@ -2285,6 +2289,7 @@ bool TextureCacheRuntime::TemporalUpscale(Framebuffer* dst_framebuffer, ImageVie
     const u32 output_level = static_cast<u32>(dst.range.base.level);
     const u32 output_layer = static_cast<u32>(dst.range.base.layer);
     scheduler.RequestOutsideRenderPassOperationContext();
+    scheduler.TraceInternal("TextureCacheRuntime::TemporalUpscale");
     scheduler.Record([history, next_history, barrier, output, output_level, output_layer,
                       sharpen](vk::CommandBuffer cmdbuf) {
         // The next frame reads what was stored now and stores over what was read now; the
@@ -2403,6 +2408,7 @@ void TextureCacheRuntime::BlitImage(Framebuffer* dst_framebuffer, ImageView& dst
     const VkImageLayout dst_layout =
         src_image == dst_image ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
     scheduler.RequestOutsideRenderPassOperationContext();
+    scheduler.TraceInternal("TextureCacheRuntime::BlitImage");
     scheduler.Record([filter, dst_region, src_region, dst_image, src_image, dst_layers, src_layers,
                       aspect_mask, is_resolve, dst_layout](vk::CommandBuffer cmdbuf) {
         const std::array read_barriers{
@@ -2650,6 +2656,7 @@ void TextureCacheRuntime::CopyImage(Image& dst, Image& src,
     const VkImage dst_image = dst.Handle();
     const VkImage src_image = src.Handle();
     scheduler.RequestOutsideRenderPassOperationContext();
+    scheduler.TraceInternal("TextureCacheRuntime::CopyImage");
     scheduler.Record([dst_image, src_image, aspect_mask, vk_copies](vk::CommandBuffer cmdbuf) {
         RangedBarrierRange dst_range;
         RangedBarrierRange src_range;
@@ -2785,6 +2792,7 @@ void TextureCacheRuntime::CopyImageMSAA(Image& dst, Image& src,
                 .extent = {copy.extent.width, copy.extent.height, 1},
             };
             scheduler.RequestOutsideRenderPassOperationContext();
+            scheduler.TraceInternal("TextureCacheRuntime::CopyImageMSAA");
             scheduler.Record([shadow_image, dst_image, region, aspect_mask, attachment_stage,
                               attachment_write,
                               attachment_read_write](vk::CommandBuffer cmdbuf) {
@@ -3218,6 +3226,7 @@ void Image::UploadMemory(VkBuffer buffer, VkDeviceSize offset,
         const VkBuffer src_buffer = buffer;
         const VkImageAspectFlags vk_aspect_mask = upload_aspect_mask;
 
+        scheduler->TraceInternal("Image::UploadMemory");
         scheduler->Record([src_buffer, temp_vk_image, vk_aspect_mask,
                            vk_copies](vk::CommandBuffer cmdbuf) {
             CopyBufferToImage(cmdbuf, src_buffer, temp_vk_image, vk_aspect_mask, false, vk_copies);
@@ -3272,6 +3281,7 @@ void Image::UploadMemory(VkBuffer buffer, VkDeviceSize offset,
     const VkImageAspectFlags vk_aspect_mask = aspect_mask;
     const bool was_initialized = std::exchange(initialized, true);
 
+    scheduler->TraceInternal("Image::UploadMemory");
     scheduler->Record([src_buffer, vk_image, vk_aspect_mask, was_initialized,
                        vk_copies](vk::CommandBuffer cmdbuf) {
         CopyBufferToImage(cmdbuf, src_buffer, vk_image, vk_aspect_mask, was_initialized, vk_copies);
@@ -3348,6 +3358,7 @@ void Image::DownloadMemory(std::span<VkBuffer> buffers_span, std::span<size_t> o
                                        : VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
 
             scheduler->RequestOutsideRenderPassOperationContext();
+            scheduler->TraceInternal("Image::DownloadMemory");
             scheduler->Record([temp_vk_image, temp_aspect_mask, attachment_access,
                                attachment_stage](vk::CommandBuffer cmdbuf) {
                 const VkImageMemoryBarrier init_barrier{
@@ -3407,6 +3418,7 @@ void Image::DownloadMemory(std::span<VkBuffer> buffers_span, std::span<size_t> o
             }
 
             scheduler->RequestOutsideRenderPassOperationContext();
+            scheduler->TraceInternal("Image::DownloadMemory");
             scheduler->Record([buffers = std::move(buffers_vector), image = temp_vk_image,
                                aspect_mask_ = aspect_mask, vk_copies](vk::CommandBuffer cmdbuf) {
                 const VkImageMemoryBarrier read_barrier{
@@ -3478,6 +3490,7 @@ void Image::DownloadMemory(std::span<VkBuffer> buffers_span, std::span<size_t> o
                 TransformBufferImageCopies(copies, offsets_span[index], aspect_mask));
         }
         scheduler->RequestOutsideRenderPassOperationContext();
+        scheduler->TraceInternal("Image::DownloadMemory");
         scheduler->Record([buffers = std::move(buffers_vector), image = *original_image,
                            aspect_mask_ = aspect_mask, vk_copies](vk::CommandBuffer cmdbuf) {
             const VkImageMemoryBarrier read_barrier{
@@ -3809,6 +3822,7 @@ void Image::ClearTiles() {
     scheduler->RequestOutsideRenderPassOperationContext();
     const VkImage vk_image = *original_image;
     const bool was_initialized = std::exchange(initialized, true);
+    scheduler->TraceInternal("Image::ClearTiles");
     scheduler->Record([vk_image, was_initialized](vk::CommandBuffer cmdbuf) {
         static constexpr VkImageSubresourceRange range{
             .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
@@ -4308,6 +4322,7 @@ void Image::RecreateOriginal() {
     const VkImage handle = *original_image;
     const VkImageAspectFlags aspect = aspect_mask != 0 ? aspect_mask : ImageAspectMask(info.format);
     scheduler->RequestOutsideRenderPassOperationContext();
+    scheduler->TraceInternal("Image::RecreateOriginal");
     scheduler->Record([handle, aspect](vk::CommandBuffer cmdbuf) {
         const VkImageMemoryBarrier barrier{
             .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
@@ -5418,6 +5433,7 @@ void TextureCacheRuntime::TranscodeAstcToBcn(
                                     copies[level].image_extent.height, count, bc3, output.buffer,
                                     output.offset, total, copies[level].buffer_offset);
         }
+        scheduler.TraceInternal("TextureCacheRuntime::TranscodeAstcToBcn");
         scheduler.Record([](vk::CommandBuffer cmdbuf) {
             const VkMemoryBarrier barrier{
                 .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
@@ -5455,6 +5471,7 @@ void TextureCacheRuntime::TransitionImageLayout(Image& image) {
             },
         };
         scheduler.RequestOutsideRenderPassOperationContext();
+        scheduler.TraceInternal("TextureCacheRuntime::TransitionImageLayout");
         scheduler.Record([barrier](vk::CommandBuffer cmdbuf) {
             cmdbuf.PipelineBarrier(vk::PIPELINE_STAGE_GRAPHICS_COMPUTE,
                                    vk::PIPELINE_STAGE_GRAPHICS_COMPUTE, 0, barrier);

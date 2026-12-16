@@ -53,6 +53,14 @@ struct QueryCacheParams;
 /// OpenGL-like operations on Vulkan command buffers.
 class Scheduler {
 public:
+    /// EDEN_NX2_HANG_WATCH: names emulator-internal GPU work (texture decodes, blits, copies) in
+    /// the submission being recorded, next to the game's pipelines.
+    void TraceInternal(const char* name) {
+        if (MasterSemaphore::HangWatchEnabled()) {
+            Record([this, name](vk::CommandBuffer) { HangRecord(name); });
+        }
+    }
+
     explicit Scheduler(const Device& device, StateTracker& state_tracker);
     ~Scheduler();
 

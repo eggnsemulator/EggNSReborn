@@ -565,6 +565,7 @@ void RecordShaderReadBarrier(Scheduler& scheduler, const ImageView& image_view) 
     const VkImage image = image_view.ImageHandle();
     const VkImageSubresourceRange subresource_range = SubresourceRangeFromView(image_view);
     scheduler.RequestOutsideRenderPassOperationContext();
+    scheduler.TraceInternal("RecordShaderReadBarrier");
     scheduler.Record([image, subresource_range](vk::CommandBuffer cmdbuf) {
         const VkImageMemoryBarrier barrier{
             .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
@@ -794,6 +795,7 @@ void BlitImageHelper::BlitColor(const Framebuffer* dst_framebuffer, VkImageView 
     const VkFramebuffer framebuffer = dst_framebuffer->Handle();
     const VkExtent2D render_area = dst_framebuffer->RenderArea();
     scheduler.RequestOutsideRenderPassOperationContext();
+    scheduler.TraceInternal("BlitImageHelper::BlitColor");
     scheduler.Record([this, render_pass, framebuffer, render_area, src_image_view, src_image,
                       src_sampler, dst_region, src_region, src_size, pipeline,
                       layout](vk::CommandBuffer cmdbuf) {
@@ -841,6 +843,7 @@ void BlitImageHelper::TemporalUpscale(const Framebuffer* dst_framebuffer,
     RecordShaderReadBarrier(scheduler, input_color);
     RecordShaderReadBarrier(scheduler, motion_vectors);
     scheduler.RequestRenderpass(dst_framebuffer);
+    scheduler.TraceInternal("BlitImageHelper::TemporalUpscale");
     scheduler.Record([this, dst_region, pipeline, layout, sampler, views,
                       push_constants](vk::CommandBuffer cmdbuf) {
         const VkDescriptorSet descriptor_set = temporal_upscale_descriptor_allocator.Commit();
@@ -867,6 +870,7 @@ void BlitImageHelper::TemporalSharpen(const Framebuffer* dst_framebuffer, VkImag
     };
     FSR::FsrRcasCon(push_constants.rcas.data(), sharpness);
     scheduler.RequestRenderpass(dst_framebuffer);
+    scheduler.TraceInternal("BlitImageHelper::TemporalSharpen");
     scheduler.Record([this, dst_region, pipeline, layout, sampler, source,
                       push_constants](vk::CommandBuffer cmdbuf) {
         const VkDescriptorSet descriptor_set = one_texture_descriptor_allocator.Commit();
@@ -894,6 +898,7 @@ void BlitImageHelper::BlitImpl(const Framebuffer* dst_framebuffer,
 
     RecordShaderReadBarrier(scheduler, src_image_view);
     scheduler.RequestRenderpass(dst_framebuffer);
+    scheduler.TraceInternal("BlitImageHelper::BlitImpl");
     scheduler.Record([this, dst_region, src_region, pipeline, layout, sampler, src_view,
                       src_stencil_view, blit_stencil](vk::CommandBuffer cmdbuf) {
         VkDescriptorSet descriptor_set = VK_NULL_HANDLE;
@@ -1078,6 +1083,7 @@ void BlitImageHelper::ClearColor(const Framebuffer* dst_framebuffer, u8 color_ma
     const VkPipeline pipeline = FindOrEmplaceClearColorPipeline(key);
     const VkPipelineLayout layout = *clear_color_pipeline_layout;
     scheduler.RequestRenderpass(dst_framebuffer);
+    scheduler.TraceInternal("BlitImageHelper::ClearColor");
     scheduler.Record(
         [pipeline, layout, color_mask, clear_color, dst_region](vk::CommandBuffer cmdbuf) {
             cmdbuf.BindPipeline(VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
@@ -1105,6 +1111,7 @@ void BlitImageHelper::ClearDepthStencil(const Framebuffer* dst_framebuffer, bool
     const VkPipeline pipeline = FindOrEmplaceClearStencilPipeline(key);
     const VkPipelineLayout layout = *clear_color_pipeline_layout;
     scheduler.RequestRenderpass(dst_framebuffer);
+    scheduler.TraceInternal("BlitImageHelper::ClearDepthStencil");
     scheduler.Record([pipeline, layout, clear_depth, dst_region](vk::CommandBuffer cmdbuf) {
         constexpr std::array blend_constants{0.0f, 0.0f, 0.0f, 0.0f};
         cmdbuf.SetBlendConstants(blend_constants.data());
@@ -1173,6 +1180,7 @@ void BlitImageHelper::CopyMSAAImpl(VkRenderPass renderpass, VkPipeline pipeline,
                 src_stencil_handle = *src_stencil_view;
             }
             scheduler.RequestOutsideRenderPassOperationContext();
+            scheduler.TraceInternal("BlitImageHelper::CopyMSAAImpl");
             scheduler.Record([this, pipeline, layout, sampler, renderpass,
                               framebuffer_handle = *framebuffer, src_view_handle = *src_view,
                               src_stencil_handle, src = src_image, dst = dst_image, render_area,
@@ -1343,6 +1351,7 @@ void BlitImageHelper::Convert(VkPipeline pipeline, const Framebuffer* dst_frameb
 
     RecordShaderReadBarrier(scheduler, src_image_view);
     scheduler.RequestRenderpass(dst_framebuffer);
+    scheduler.TraceInternal("BlitImageHelper::Convert");
     scheduler.Record([pipeline, layout, sampler, src_view, extent, this](vk::CommandBuffer cmdbuf) {
         const VkOffset2D offset{
             .x = 0,
@@ -1388,6 +1397,7 @@ void BlitImageHelper::ConvertDepthStencil(VkPipeline pipeline, const Framebuffer
 
     RecordShaderReadBarrier(scheduler, src_image_view);
     scheduler.RequestRenderpass(dst_framebuffer);
+    scheduler.TraceInternal("BlitImageHelper::ConvertDepthStencil");
     scheduler.Record([pipeline, layout, sampler, src_depth_view, src_stencil_view, extent,
                       this](vk::CommandBuffer cmdbuf) {
         const VkOffset2D offset{
