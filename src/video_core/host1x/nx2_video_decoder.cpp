@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2026 Eden Emulator Project
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include <string_view>
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -85,8 +86,15 @@ public:
         decoder->started = true;
         char* name = nullptr;
         if (AMediaCodec_getName(codec, &name) == AMEDIA_OK && name != nullptr) {
-            LOG_INFO(HW_GPU, "nx2 video: MediaCodec decoder {} for \"{}\" {}x{}", name, mime,
-                     decoder->width, decoder->height);
+            // Android's own software decoders (c2.android.*, OMX.google.*: dav1d on phones with no
+            // AV1 hardware, such as the Snapdragon 888) fill flexible YUV buffers as planar I420,
+            // where hardware decoders write NV12.
+            const std::string_view decoder_name{name};
+            decoder->flexible_is_planar = decoder_name.starts_with("c2.android.") ||
+                                          decoder_name.starts_with("OMX.google.");
+            LOG_INFO(HW_GPU, "nx2 video: MediaCodec decoder {} for \"{}\" {}x{}{}", name, mime,
+                     decoder->width, decoder->height,
+                     decoder->flexible_is_planar ? ", planar output" : "");
             AMediaCodec_releaseName(codec, name);
         }
         return decoder;
@@ -245,7 +253,8 @@ private:
         const s32 out_width = visible_width > 0 ? visible_width : width;
         const s32 out_height = visible_height > 0 ? visible_height : height;
         const bool planar = color_format == ColorFormatYuv420Planar ||
-                            color_format == ColorFormatYuv420PackedPlanar;
+                            color_format == ColorFormatYuv420PackedPlanar ||
+                            (color_format == ColorFormatYuv420Flexible && flexible_is_planar);
         const size_t luma_size = static_cast<size_t>(stride) * slice_height;
         // One past the last byte read: decoders leave the last chroma row unpadded (Exynos AV1:
         // stride 2048, slice height 1088, a buffer 128 bytes short of a full plane).
@@ -316,6 +325,7 @@ private:
     bool started{};
     bool end_of_stream{};
     bool warned_layout{};
+    bool flexible_is_planar{};
     s32 in_flight{};
     s32 width{};
     s32 height{};
