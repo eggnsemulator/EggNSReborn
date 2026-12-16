@@ -5,6 +5,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include <algorithm>
+#include <string_view>
 #include <array>
 #include <bitset>
 #include <chrono>
@@ -567,7 +568,29 @@ Device::Device(VkInstance instance_, vk::PhysicalDevice physical_, VkSurfaceKHR 
                                VK_KHR_SHADER_ATOMIC_INT64_EXTENSION_NAME);
         features.shader_atomic_int64.shaderBufferInt64Atomics = false;
         features.shader_atomic_int64.shaderSharedInt64Atomics = false;
-        features.features.shaderInt64 = false;
+        // Plain 64-bit integers are separate from 64-bit atomics. Switch 2 shaders need them to
+        // address global memory: without them every global load, store and atomic is dropped and
+        // compute shaders are rejected (Ocarina of Time stalls and dies after its first cutscene).
+        // Adreno 7xx and newer handle them; keep the old blanket workaround for earlier Adrenos.
+        const int adreno_model = [&] {
+            const std::string_view name{properties.properties.deviceName};
+            const auto start = name.find_first_of("0123456789");
+            if (name.find("Adreno") == std::string_view::npos || start == std::string_view::npos) {
+                return 0;
+            }
+            int model = 0;
+            for (auto i = start; i < name.size() && name[i] >= '0' && name[i] <= '9'; ++i) {
+                model = model * 10 + (name[i] - '0');
+            }
+            return model;
+        }();
+        if (adreno_model < 700) {
+            LOG_WARNING(Render_Vulkan, "Adreno {} drivers: disabling shader int64", adreno_model);
+            features.features.shaderInt64 = false;
+        } else {
+            LOG_INFO(Render_Vulkan, "Adreno {}: keeping shader int64 (64-bit atomics stay off)",
+                     adreno_model);
+        }
         LOG_WARNING(Render_Vulkan, "Qualcomm drivers have broken workgroup memory explicit layout.");
         RemoveExtensionFeature(extensions.workgroup_memory_explicit_layout,
                                features.workgroup_memory_explicit_layout,
