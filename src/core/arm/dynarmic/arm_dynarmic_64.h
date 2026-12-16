@@ -80,8 +80,11 @@ public:
 
 class ArmDynarmic64 final : public ArmInterface {
 public:
+    // step_fallback: a core only used to step single instructions for NCE, with a small code
+    // cache and no fastmem (NCE handles the guest's memory faults itself).
     ArmDynarmic64(System& system, bool uses_wall_clock, Kernel::KProcess* process,
-                  DynarmicExclusiveMonitor& exclusive_monitor, std::size_t core_index);
+                  DynarmicExclusiveMonitor& exclusive_monitor, std::size_t core_index,
+                  bool step_fallback = false);
     ~ArmDynarmic64() override;
 
     Architecture GetArchitecture() const override {
@@ -117,6 +120,7 @@ private:
     void MakeJit(Common::PageTable* page_table, std::size_t address_space_bits);
     std::optional<DynarmicCallbacks64> m_cb{};
     std::size_t m_core_index{};
+    bool m_step_fallback{};
 
     std::optional<Dynarmic::A64::Jit> m_jit{};
 

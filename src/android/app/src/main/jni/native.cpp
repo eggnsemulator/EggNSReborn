@@ -5,6 +5,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #define VMA_IMPLEMENTATION
+#include "native_crash.h"
 #include "video_core/vulkan_common/vma.h"
 
 #include <codecvt>
@@ -845,8 +846,8 @@ void JNICALL Java_org_yuzu_yuzu_1emu_NativeLibrary_initializeGpuDriver(JNIEnv* e
         if (tu_breadcrumbs) LOG_INFO(Frontend, "[Freedreno]   TU_BREADCRUMBS={}", tu_breadcrumbs);
     }
 
-    // The driver directory is <filesDir>/gpu_driver/; memory kept in storage goes to a file in
-    // internal storage next to it: Android/data can't hold one.
+    // The driver directory is <filesDir>/gpu_driver/; the crash report and memory kept in
+    // storage go to files in internal storage next to it: Android/data can't hold one.
     {
         std::string files_dir = Common::Android::GetJString(env, custom_driver_dir);
         while (!files_dir.empty() && files_dir.back() == '/') {
@@ -854,6 +855,7 @@ void JNICALL Java_org_yuzu_yuzu_1emu_NativeLibrary_initializeGpuDriver(JNIEnv* e
         }
         if (const auto slash = files_dir.rfind('/'); slash != std::string::npos) {
             Common::HostMemory::SetStorageDirectory(files_dir.substr(0, slash));
+            EggNS::InstallNativeCrashRecorder(files_dir.substr(0, slash) + "/last_native_crash.txt");
         }
     }
 

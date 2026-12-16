@@ -75,6 +75,76 @@ std::optional<u64> DataAbortEsr(mcontext_t& host_ctx) {
     return std::nullopt;
 }
 
+// FEAT_FlagM / FEAT_FlagM2 (Armv8.4/8.5): Switch 2 code is built for the Cortex-A78C, which has
+// them; older phone CPUs such as the Cortex-A78/X1 of the Snapdragon 888 do not, and raise SIGILL.
+// These only move bits between a register and NZCV, so they are emulated here in the signal
+// handler and the guest carries on natively.
+std::atomic<u64> g_flagm_emulated{0};
+std::atomic<u32> g_flagm_first_instruction{0};
+
+constexpr u64 FlagN = u64{1} << 31;
+constexpr u64 FlagZ = u64{1} << 30;
+constexpr u64 FlagC = u64{1} << 29;
+constexpr u64 FlagV = u64{1} << 28;
+
+bool EmulateFlagM(mcontext_t& host_ctx, u32 inst) {
+    const auto reg = [&](u32 index) -> u64 { return index == 31 ? 0 : host_ctx.regs[index]; };
+    u64 pstate = host_ctx.pstate;
+    const bool n = (pstate & FlagN) != 0;
+    const bool z = (pstate & FlagZ) != 0;
+    const bool c = (pstate & FlagC) != 0;
+    const bool v = (pstate & FlagV) != 0;
+    const auto set = [&](u64 flag, bool value) {
+        pstate = value ? (pstate | flag) : (pstate & ~flag);
+    };
+    (void)n;
+
+    if (inst == 0xD500401F) {
+        // CFINV
+        set(FlagC, !c);
+    } else if (inst == 0xD500403F) {
+        // XAFLAG
+        set(FlagN, !c && !z);
+        set(FlagZ, z && c);
+        set(FlagC, c || z);
+        set(FlagV, !c && z);
+    } else if (inst == 0xD500405F) {
+        // AXFLAG
+        set(FlagN, false);
+        set(FlagZ, z || v);
+        set(FlagC, c && !v);
+        set(FlagV, false);
+    } else if ((inst & 0xFFE07C10) == 0xBA000400) {
+        // RMIF Xn, #shift, #mask
+        const u32 shift = (inst >> 15) & 0x3F;
+        const u64 value = reg((inst >> 5) & 0x1F);
+        const u64 rotated = shift == 0 ? value : ((value >> shift) | (value << (64 - shift)));
+        const u32 mask = inst & 0xF;
+        if (mask & 8) set(FlagN, (rotated >> 3) & 1);
+        if (mask & 4) set(FlagZ, (rotated >> 2) & 1);
+        if (mask & 2) set(FlagC, (rotated >> 1) & 1);
+        if (mask & 1) set(FlagV, rotated & 1);
+    } else if ((inst & 0xFFFFBC1F) == 0x3A00080D) {
+        // SETF8 / SETF16 Wn
+        const bool is16 = (inst & (u32{1} << 14)) != 0;
+        const u32 bits = is16 ? 16 : 8;
+        const u64 value = reg((inst >> 5) & 0x1F);
+        const bool top = (value >> (bits - 1)) & 1;
+        set(FlagN, top);
+        set(FlagZ, (value & ((u64{1} << bits) - 1)) == 0);
+        set(FlagV, (((value >> bits) & 1) != 0) != top);
+    } else {
+        return false;
+    }
+
+    host_ctx.pstate = pstate;
+    host_ctx.pc += 4;
+    if (g_flagm_emulated.fetch_add(1, std::memory_order_relaxed) == 0) {
+        g_flagm_first_instruction.store(inst, std::memory_order_relaxed);
+    }
+    return true;
+}
+
 // Whether the data abort that raised this signal was a write (ESR_EL1.WnR).
 bool IsWriteFault(mcontext_t& host_ctx) {
     const auto esr = DataAbortEsr(host_ctx);
@@ -321,12 +391,24 @@ bool ArmNce::HandleGuestAccessFault(GuestContext* guest_ctx, void* raw_info, voi
 
 bool ArmNce::HandleGuestIllegalInstruction(GuestContext* guest_ctx, void* raw_info,
                                            void* raw_context) {
+    auto& host_ctx = static_cast<ucontext_t*>(raw_context)->uc_mcontext;
+    const u32 inst = *reinterpret_cast<const u32*>(host_ctx.pc);
+
+    // An instruction from an extension this CPU lacks: emulate it in place if it only moves flags.
+    if (EmulateFlagM(host_ctx, inst)) {
+        return true;
+    }
+
     // knob2 (debug_knobs bit 2, value 4): skip undefined instructions in guest code instead of
     // halting the thread, like Dynarmic, which logs them and carries on.
     if (Settings::GetDebugKnobAt(2)) {
         static_cast<ucontext_t*>(raw_context)->uc_mcontext.pc += 4;
         return true;
     }
+
+    // Otherwise hand it back to the host, which runs it on the Dynarmic step core and resumes.
+    guest_ctx->parent->m_illegal_pending = true;
+    guest_ctx->parent->m_illegal_instruction = inst;
 
     // Halt the guest thread instead of taking down the whole process.
     // The faulting pc equals si_addr, so this is handled as a prefetch abort.
@@ -437,8 +519,70 @@ HaltReason ArmNce::RunThread(Kernel::KThread* thread) {
     // Non-critical updates can happen after releasing the thread
     m_guest_ctx.tpidr_el0 = final_tpidr_el0;
 
+    if (g_flagm_emulated.load(std::memory_order_relaxed) != 0) {
+        static std::atomic_flag logged;
+        if (!logged.test_and_set(std::memory_order_relaxed)) {
+            LOG_INFO(Core_ARM,
+                     "NCE: this CPU lacks FlagM; emulating instructions such as {:08X} in place",
+                     g_flagm_first_instruction.load(std::memory_order_relaxed));
+        }
+    }
+
+    // The guest hit an instruction this CPU cannot run: run it on Dynarmic and carry on.
+    if (m_illegal_pending) {
+        m_illegal_pending = false;
+        if (True(hr & HaltReason::PrefetchAbort) && StepOnFallback(thread)) {
+            hr &= ~HaltReason::PrefetchAbort;
+        }
+    }
+
     // Return the halt reason.
     return hr;
+}
+
+bool ArmNce::StepOnFallback(Kernel::KThread* thread) {
+    auto* const process = thread->GetOwnerProcess();
+    auto* const fallback = process ? process->GetNceStepFallback() : nullptr;
+    const u64 pc = m_guest_ctx.pc;
+    const u32 inst = m_illegal_instruction;
+    if (!fallback) {
+        LOG_ERROR(Core_ARM, "NCE: this CPU cannot run {:08X} at {:#x}, and there is no fallback",
+                  inst, pc);
+        return false;
+    }
+
+    Kernel::Svc::ThreadContext before{};
+    Kernel::Svc::ThreadContext after{};
+    this->GetContext(before);
+    HaltReason step_hr{};
+    {
+        std::scoped_lock lk{process->GetNceStepFallbackMutex()};
+        fallback->SetContext(before);
+        fallback->SetTpidrroEl0(m_guest_ctx.tpidrro_el0);
+        step_hr = fallback->StepThread(thread);
+        fallback->GetContext(after);
+    }
+
+    if (True(step_hr & (HaltReason::PrefetchAbort | HaltReason::SupervisorCall)) ||
+        after.pc == before.pc) {
+        LOG_ERROR(Core_ARM, "NCE: this CPU cannot run {:08X} at {:#x}, and Dynarmic could not either",
+                  inst, pc);
+        return false;
+    }
+
+    this->SetContext(after);
+
+    static std::atomic<u64> stepped{0};
+    const u64 count = stepped.fetch_add(1, std::memory_order_relaxed) + 1;
+    if (count <= 16) {
+        LOG_WARNING(Core_ARM, "NCE: this CPU cannot run {:08X} at {:#x}; Dynarmic ran it", inst,
+                    pc);
+    } else if (count == 100 || count == 1000 || count == 10000 || count == 100000 ||
+               count == 1000000) {
+        LOG_WARNING(Core_ARM, "NCE: {} instructions this CPU cannot run were stepped on Dynarmic",
+                    count);
+    }
+    return true;
 }
 
 HaltReason ArmNce::StepThread(Kernel::KThread* thread) {

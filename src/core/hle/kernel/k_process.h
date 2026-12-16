@@ -6,6 +6,8 @@
 
 #pragma once
 
+#include <mutex>
+
 #include <atomic>
 #include <map>
 
@@ -80,6 +82,11 @@ private:
     std::map<KProcessAddress, u64> m_debug_page_refcounts{};
 #ifdef HAS_NCE
     ::Common::unordered_map<u64, u64> m_post_handlers{};
+    // A Dynarmic core that runs, one at a time, the guest instructions the host CPU cannot
+    // (Switch 2 code built for the Cortex-A78C on an older phone CPU). Made before the NCE
+    // cores, so that NCE's signal handlers sit in front of Dynarmic's.
+    std::unique_ptr<Core::ArmInterface> m_nce_step_fallback{};
+    std::mutex m_nce_step_fallback_mutex{};
 #endif
     std::unique_ptr<Core::ExclusiveMonitor> m_exclusive_monitor;
     Core::Memory::Memory m_memory;
@@ -511,6 +518,14 @@ public:
 #ifdef HAS_NCE
     ::Common::unordered_map<u64, u64>& GetPostHandlers() noexcept {
         return m_post_handlers;
+    }
+
+    Core::ArmInterface* GetNceStepFallback() const noexcept {
+        return m_nce_step_fallback.get();
+    }
+
+    std::mutex& GetNceStepFallbackMutex() noexcept {
+        return m_nce_step_fallback_mutex;
     }
 #endif
 
