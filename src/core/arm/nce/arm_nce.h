@@ -80,6 +80,10 @@ private:
     static void HandleHostAccessFault(int sig, void* info, void* raw_context);
     static void HandleHostIllegalInstruction(int sig, void* info, void* raw_context);
 
+    // Runs the guest instruction at the current pc on the process's Dynarmic step core, for an
+    // instruction this CPU does not have. Returns whether it ran.
+    bool StepOnFallback(Kernel::KThread* thread);
+
 public:
     Core::System& m_system;
 
@@ -93,6 +97,10 @@ public:
 
     // Stack for signal processing.
     std::unique_ptr<u8[]> m_stack{};
+
+    // Set by the illegal-instruction handler when it hands the instruction back to the host.
+    bool m_illegal_pending{};
+    u32 m_illegal_instruction{};
 };
 
 } // namespace Core

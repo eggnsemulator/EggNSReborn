@@ -16,11 +16,12 @@ import org.yuzu.yuzu_emu.R
 
 /**
  * Keeps the last app crash (a Kotlin or Java exception) in a file, and shows it on the next
- * launch so it can be copied into a bug report. Native crashes in the emulator core are not
- * caught here; they go to the emulator log.
+ * launch so it can be copied into a bug report. Crashes in the emulator core are written by the
+ * native recorder (native_crash.cpp) to their own file and shown the same way.
  */
 object CrashReporter {
     private const val FILE_NAME = "last_crash.txt"
+    private const val NATIVE_FILE_NAME = "last_native_crash.txt"
 
     fun install(context: Context) {
         val file = File(context.filesDir, FILE_NAME)
@@ -44,12 +45,17 @@ object CrashReporter {
     }
 
     fun showIfCrashed(activity: AppCompatActivity) {
-        val file = File(activity.filesDir, FILE_NAME)
-        if (!file.exists()) {
+        val files = listOf(FILE_NAME, NATIVE_FILE_NAME)
+            .map { File(activity.filesDir, it) }
+            .filter { it.exists() }
+        if (files.isEmpty()) {
             return
         }
-        val report = file.readText().take(12000)
-        file.delete()
+        val report = files.joinToString("\n\n") { it.readText() }.take(12000)
+        files.forEach { it.delete() }
+        if (report.isBlank()) {
+            return
+        }
 
         MaterialAlertDialogBuilder(activity)
             .setTitle(R.string.eggns_crash_title)

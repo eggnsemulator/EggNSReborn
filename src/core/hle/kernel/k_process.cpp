@@ -1316,6 +1316,11 @@ void KProcess::InitializeInterfaces(KernelCore& kernel) {
 
 #ifdef HAS_NCE
     if (this->IsApplication() && Settings::IsNceEnabled()) {
+        if (this->Is64Bit()) {
+            m_nce_step_fallback = std::make_unique<Core::ArmDynarmic64>(
+                kernel.System(), true, this,
+                static_cast<Core::DynarmicExclusiveMonitor&>(*m_exclusive_monitor), 0, true);
+        }
         for (size_t i = 0; i < Core::Hardware::NUM_CPU_CORES; i++)
             m_arm_interfaces[i] = std::make_unique<Core::ArmNce>(kernel.System(), true, i);
     } else

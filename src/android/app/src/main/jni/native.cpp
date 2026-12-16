@@ -5,6 +5,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #define VMA_IMPLEMENTATION
+#include "native_crash.h"
 #include "video_core/vulkan_common/vma.h"
 
 #include <codecvt>
@@ -842,6 +843,17 @@ void JNICALL Java_org_yuzu_yuzu_1emu_NativeLibrary_initializeGpuDriver(JNIEnv* e
         if (ir3_debug) LOG_INFO(Frontend, "[Freedreno]   IR3_SHADER_DEBUG={}", ir3_debug);
         if (fd_rd_dump) LOG_INFO(Frontend, "[Freedreno]   FD_RD_DUMP={}", fd_rd_dump);
         if (tu_breadcrumbs) LOG_INFO(Frontend, "[Freedreno]   TU_BREADCRUMBS={}", tu_breadcrumbs);
+    }
+
+    // The driver directory is <filesDir>/gpu_driver/; the crash report goes next to it.
+    {
+        std::string files_dir = Common::Android::GetJString(env, custom_driver_dir);
+        while (!files_dir.empty() && files_dir.back() == '/') {
+            files_dir.pop_back();
+        }
+        if (const auto slash = files_dir.rfind('/'); slash != std::string::npos) {
+            EggNS::InstallNativeCrashRecorder(files_dir.substr(0, slash) + "/last_native_crash.txt");
+        }
     }
 
     EmulationSession::GetInstance().InitializeGpuDriver(
