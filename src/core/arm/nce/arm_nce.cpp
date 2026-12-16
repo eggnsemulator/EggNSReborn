@@ -75,19 +75,19 @@ std::optional<u64> DataAbortEsr(mcontext_t& host_ctx) {
     return std::nullopt;
 }
 
-// FEAT_FlagM / FEAT_FlagM2 (Armv8.4/8.5): Switch 2 code is built for the Cortex-A78C, which has
-// them; older phone CPUs such as the Cortex-A78/X1 of the Snapdragon 888 do not, and raise SIGILL.
-// These only move bits between a register and NZCV, so they are emulated here in the signal
-// handler and the guest carries on natively.
-std::atomic<u64> g_flagm_emulated{0};
-std::atomic<u32> g_flagm_first_instruction{0};
+// Instructions of extensions the Switch 2's Cortex-A78C has and older phone CPUs (the Cortex-A78/X1
+// of the Snapdragon 888) do not: PACGA (FEAT_PAuth) and FEAT_FlagM / FEAT_FlagM2. They raise SIGILL
+// there. Each only computes a register or moves bits into NZCV, so they are emulated here in the
+// signal handler and the guest carries on natively.
+std::atomic<u64> g_emulated_in_place{0};
+std::atomic<u32> g_emulated_first_instruction{0};
 
 constexpr u64 FlagN = u64{1} << 31;
 constexpr u64 FlagZ = u64{1} << 30;
 constexpr u64 FlagC = u64{1} << 29;
 constexpr u64 FlagV = u64{1} << 28;
 
-bool EmulateFlagM(mcontext_t& host_ctx, u32 inst) {
+bool EmulateMissingInstruction(mcontext_t& host_ctx, u32 inst) {
     const auto reg = [&](u32 index) -> u64 { return index == 31 ? 0 : host_ctx.regs[index]; };
     u64 pstate = host_ctx.pstate;
     const bool n = (pstate & FlagN) != 0;
@@ -124,6 +124,15 @@ bool EmulateFlagM(mcontext_t& host_ctx, u32 inst) {
         if (mask & 4) set(FlagZ, (rotated >> 2) & 1);
         if (mask & 2) set(FlagC, (rotated >> 1) & 1);
         if (mask & 1) set(FlagV, rotated & 1);
+    } else if ((inst & 0xFFE0FC00) == 0x9AC03000) {
+        // PACGA Xd, Xn, Xm|SP (FEAT_PAuth, not in the HINT space, so the patcher leaves it). The
+        // code is only ever compared to a recomputation; match Dynarmic, which runs the same game.
+        const u32 rd = inst & 0x1F;
+        const u32 rm = (inst >> 16) & 0x1F;
+        const u64 m = rm == 31 ? host_ctx.sp : host_ctx.regs[rm];
+        if (rd != 31) {
+            host_ctx.regs[rd] = (reg((inst >> 5) & 0x1F) ^ m) & 0xFFFFFFFF00000000ULL;
+        }
     } else if ((inst & 0xFFFFBC1F) == 0x3A00080D) {
         // SETF8 / SETF16 Wn
         const bool is16 = (inst & (u32{1} << 14)) != 0;
@@ -139,8 +148,8 @@ bool EmulateFlagM(mcontext_t& host_ctx, u32 inst) {
 
     host_ctx.pstate = pstate;
     host_ctx.pc += 4;
-    if (g_flagm_emulated.fetch_add(1, std::memory_order_relaxed) == 0) {
-        g_flagm_first_instruction.store(inst, std::memory_order_relaxed);
+    if (g_emulated_in_place.fetch_add(1, std::memory_order_relaxed) == 0) {
+        g_emulated_first_instruction.store(inst, std::memory_order_relaxed);
     }
     return true;
 }
@@ -394,8 +403,8 @@ bool ArmNce::HandleGuestIllegalInstruction(GuestContext* guest_ctx, void* raw_in
     auto& host_ctx = static_cast<ucontext_t*>(raw_context)->uc_mcontext;
     const u32 inst = *reinterpret_cast<const u32*>(host_ctx.pc);
 
-    // An instruction from an extension this CPU lacks: emulate it in place if it only moves flags.
-    if (EmulateFlagM(host_ctx, inst)) {
+    // An instruction from an extension this CPU lacks: emulate it in place when it is a simple one.
+    if (EmulateMissingInstruction(host_ctx, inst)) {
         return true;
     }
 
@@ -519,12 +528,12 @@ HaltReason ArmNce::RunThread(Kernel::KThread* thread) {
     // Non-critical updates can happen after releasing the thread
     m_guest_ctx.tpidr_el0 = final_tpidr_el0;
 
-    if (const u64 emulated = g_flagm_emulated.load(std::memory_order_relaxed); emulated != 0) {
+    if (const u64 emulated = g_emulated_in_place.load(std::memory_order_relaxed); emulated != 0) {
         static std::atomic_flag logged;
         if (!logged.test_and_set(std::memory_order_relaxed)) {
             LOG_INFO(Core_ARM,
-                     "NCE: this CPU lacks FlagM; emulating instructions such as {:08X} in place",
-                     g_flagm_first_instruction.load(std::memory_order_relaxed));
+                     "NCE: emulating instructions this CPU lacks in place, first {:08X}",
+                     g_emulated_first_instruction.load(std::memory_order_relaxed));
         }
         // Each one costs a signal; report the running total at every power of ten so a hot one
         // shows up in the log.
@@ -533,7 +542,7 @@ HaltReason ArmNce::RunThread(Kernel::KThread* thread) {
         if (emulated >= threshold &&
             next_report.compare_exchange_strong(threshold, threshold * 10,
                                                 std::memory_order_relaxed)) {
-            LOG_INFO(Core_ARM, "NCE: {} FlagM instructions emulated so far", emulated);
+            LOG_INFO(Core_ARM, "NCE: {} instructions this CPU lacks emulated in place so far", emulated);
         }
     }
 

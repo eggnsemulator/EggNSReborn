@@ -516,6 +516,8 @@ private:
     };
     void HangRecord(std::string pipeline);
     void ReportStall(u64 tick, u64 gpu_tick, u64 next_tick, u64 waited_s);
+    /// Logs the submissions the GPU had not finished when the device was lost.
+    void ReportDeviceLost();
     std::vector<std::string> hang_work; ///< Worker thread: the submission being recorded
     std::mutex hang_mutex;
     std::deque<HangSubmission> hang_submissions;

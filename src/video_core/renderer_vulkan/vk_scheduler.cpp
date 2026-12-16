@@ -5,6 +5,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cstdlib>
 #include <memory>
@@ -145,6 +146,8 @@ Scheduler::Scheduler(const Device& device_, StateTracker& state_tracker_)
             ReportStall(tick, gpu_tick, next_tick, waited_s);
         };
         hang_watchdog = std::jthread([this](std::stop_token token) { HangWatchdog(token); });
+        master_semaphore->on_device_lost = [this] { ReportDeviceLost(); };
+        device.SetLossHook([this] { ReportDeviceLost(); });
     }
 
     if (Common::DkbFrameTrace::Enabled()) {
@@ -187,6 +190,9 @@ Scheduler::Scheduler(const Device& device_, StateTracker& state_tracker_)
 }
 
 Scheduler::~Scheduler() {
+    if (MasterSemaphore::HangWatchEnabled()) {
+        device.SetLossHook({});
+    }
     if (trace_query_pool) {
         WaitWorker();
         worker_thread.request_stop();
@@ -789,6 +795,30 @@ void Scheduler::ReportStall(u64 tick, u64 gpu_tick, u64 next_tick, u64 waited_s)
         LOG_WARNING(Render_Vulkan, "Hang watch: unfinished tick {} ({} pipelines): {}",
                     submission.tick, submission.pipelines.size(),
                     fmt::join(submission.pipelines, " "));
+    }
+}
+
+void Scheduler::ReportDeviceLost() {
+    static std::atomic_flag reported;
+    if (reported.test_and_set()) {
+        return;
+    }
+    // The thread that saw the loss may hold the lock; skip the list rather than deadlock.
+    std::unique_lock lock{hang_mutex, std::try_to_lock};
+    const u64 gpu_tick = master_semaphore->KnownGpuTick();
+    if (!lock.owns_lock()) {
+        LOG_CRITICAL(Render_Vulkan, "Device lost at GPU tick {}; submission list busy", gpu_tick);
+        return;
+    }
+    LOG_CRITICAL(Render_Vulkan, "Device lost at GPU tick {}; {} recent submissions", gpu_tick,
+                 hang_submissions.size());
+    for (const HangSubmission& submission : hang_submissions) {
+        if (submission.tick <= gpu_tick) {
+            continue;
+        }
+        LOG_CRITICAL(Render_Vulkan, "Device lost: unfinished tick {} ({} pipelines): {}",
+                     submission.tick, submission.pipelines.size(),
+                     fmt::join(submission.pipelines, " "));
     }
 }
 
