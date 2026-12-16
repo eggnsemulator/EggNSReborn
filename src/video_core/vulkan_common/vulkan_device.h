@@ -6,6 +6,8 @@
 
 #pragma once
 
+#include <functional>
+
 #include <array>
 #include <atomic>
 #include <cstdlib>
@@ -255,6 +257,11 @@ public:
 
     /// Reports a device loss.
     void ReportLoss() const;
+
+    /// Called by ReportLoss after the fault info, to log what the GPU was running (hang watch).
+    void SetLossHook(std::function<void()> hook) const {
+        loss_hook = std::move(hook);
+    }
 
     /// Logs what VK_EXT_device_fault reports about a device loss.
     void ReportDeviceFault() const;
@@ -1419,6 +1426,7 @@ private:
 
     /// Nsight Aftermath GPU crash tracker
     std::unique_ptr<NsightAftermathTracker> nsight_aftermath_tracker;
+    mutable std::function<void()> loss_hook;
 };
 
 } // namespace Vulkan

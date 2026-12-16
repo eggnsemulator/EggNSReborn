@@ -64,6 +64,8 @@ public:
     /// (waited tick, tick the GPU reached, next tick to be submitted, seconds waited).
     static bool HangWatchEnabled();
     std::function<void(u64, u64, u64, u64)> on_stall;
+    /// Called when a wait fails (device loss), before the exception ends the process.
+    std::function<void()> on_device_lost;
 
     /// Submits the device graphics queue, updating the tick as necessary
     VkResult SubmitQueue(vk::CommandBuffer& cmdbuf, vk::CommandBuffer& upload_cmdbuf,
