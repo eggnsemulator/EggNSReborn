@@ -179,12 +179,24 @@ void EmulationSession::InitializeGpuDriver(const std::string& hook_lib_dir,
         handle = adrenotools_open_libvulkan(
             RTLD_NOW, featureFlags | ADRENOTOOLS_DRIVER_CUSTOM, nullptr, hook_lib_dir.c_str(),
             custom_driver_dir.c_str(), custom_driver_name.c_str(), file_redirect_dir_, nullptr);
+        if (handle) {
+            LOG_INFO(Frontend, "GPU driver: loaded custom driver {} from {}", custom_driver_name,
+                     custom_driver_dir);
+        } else {
+            const char* error = dlerror();
+            LOG_ERROR(Frontend,
+                      "GPU driver: custom driver {} from {} failed to load ({}); falling back to "
+                      "the system driver",
+                      custom_driver_name, custom_driver_dir, error ? error : "no dlerror");
+        }
     }
 
     // Try to load the system driver.
     if (!handle) {
         handle = adrenotools_open_libvulkan(RTLD_NOW, featureFlags, nullptr, hook_lib_dir.c_str(),
                                             nullptr, nullptr, file_redirect_dir_, nullptr);
+        LOG_INFO(Frontend, "GPU driver: using the system driver{}",
+                 handle ? "" : " (failed to open it too)");
     }
 
     m_vulkan_library = std::make_shared<Common::DynamicLibrary>(handle);
