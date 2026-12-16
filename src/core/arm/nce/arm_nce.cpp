@@ -519,12 +519,21 @@ HaltReason ArmNce::RunThread(Kernel::KThread* thread) {
     // Non-critical updates can happen after releasing the thread
     m_guest_ctx.tpidr_el0 = final_tpidr_el0;
 
-    if (g_flagm_emulated.load(std::memory_order_relaxed) != 0) {
+    if (const u64 emulated = g_flagm_emulated.load(std::memory_order_relaxed); emulated != 0) {
         static std::atomic_flag logged;
         if (!logged.test_and_set(std::memory_order_relaxed)) {
             LOG_INFO(Core_ARM,
                      "NCE: this CPU lacks FlagM; emulating instructions such as {:08X} in place",
                      g_flagm_first_instruction.load(std::memory_order_relaxed));
+        }
+        // Each one costs a signal; report the running total at every power of ten so a hot one
+        // shows up in the log.
+        static std::atomic<u64> next_report{1000};
+        u64 threshold = next_report.load(std::memory_order_relaxed);
+        if (emulated >= threshold &&
+            next_report.compare_exchange_strong(threshold, threshold * 10,
+                                                std::memory_order_relaxed)) {
+            LOG_INFO(Core_ARM, "NCE: {} FlagM instructions emulated so far", emulated);
         }
     }
 
