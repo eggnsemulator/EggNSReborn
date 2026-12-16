@@ -88,7 +88,7 @@ Only results tested on the phones above are listed here. (Results inherited from
 - your phone model, Android version and GPU driver;
 - the game and what happened (screenshots help);
 - the engine the game ran on;
-- the log from the affected session: `Android/data/com.eggns.reborn/files/log/eden_log.txt` for the Egg NS Reborn engine, or the game's newest log in `Android/data/com.eggns.reborn/files/logs/` for Banana Native (`com.eggns.reborn.relWithDebInfo` for test builds).
+- the log from the affected session: `Android/data/com.eggns.reborn/files/log/eggns_log.txt` for the Egg NS Reborn engine, or the game's newest log in `Android/data/com.eggns.reborn/files/logs/` for Banana Native (`com.eggns.reborn.relWithDebInfo` for test builds).
 
 Check logs for personal information before uploading. Never upload games, keys, firmware or account data.
 
