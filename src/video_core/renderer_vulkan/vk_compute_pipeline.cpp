@@ -298,19 +298,64 @@ ComputePipeline::ComputePipeline(const Device& device_, Scheduler& scheduler, vk
             .basePipelineHandle = 0,
             .basePipelineIndex = 0,
         };
-        try {
+        const auto build = [&](const VkComputePipelineCreateInfo& create_info) {
             const std::array<u64, 1> traced{shader_hash};
-            const bool unoptimized = (flags & VK_PIPELINE_CREATE_DISABLE_OPTIMIZATION_BIT) != 0;
+            const bool unoptimized =
+                (create_info.flags & VK_PIPELINE_CREATE_DISABLE_OPTIMIZATION_BIT) != 0;
             const auto trace_begin = std::chrono::steady_clock::now();
             TracePipelineBuild("BEGIN", "compute", shader_hash, traced, unoptimized);
-            pipeline = device.GetLogical().CreateComputePipeline(compute_ci, *pipeline_cache);
+            pipeline = device.GetLogical().CreateComputePipeline(create_info, *pipeline_cache);
             TracePipelineBuild("END", "compute", shader_hash, traced, unoptimized,
                                std::chrono::duration<double, std::milli>(
                                    std::chrono::steady_clock::now() - trace_begin)
                                    .count());
+        };
+        const auto describe = [&] {
+            u32 storage_buffers{};
+            for (const auto& desc : info.storage_buffers_descriptors) {
+                storage_buffers += desc.count;
+            }
+            return fmt::format("{} storage buffers, {} textures, {} images, int64 {}, fp64 {}",
+                               storage_buffers, Shader::NumDescriptors(info.texture_descriptors),
+                               Shader::NumDescriptors(info.image_descriptors), info.uses_int64,
+                               info.uses_fp64);
+        };
+        try {
+            const auto begin = std::chrono::steady_clock::now();
+            try {
+                build(compute_ci);
+            } catch (const vk::Exception& exception) {
+                // Qualcomm's optimizing compiler gives up on some large shaders; its unoptimized
+                // path usually still builds them.
+                if (device.GetDriverID() != VK_DRIVER_ID_QUALCOMM_PROPRIETARY ||
+                    (flags & VK_PIPELINE_CREATE_DISABLE_OPTIMIZATION_BIT) != 0) {
+                    throw;
+                }
+                LOG_ERROR(Render_Vulkan,
+                          "Adreno failed compute shader {:016X} ({}) after {} ms: {}; retrying "
+                          "unoptimized",
+                          shader_hash, describe(),
+                          std::chrono::duration_cast<std::chrono::milliseconds>(
+                              std::chrono::steady_clock::now() - begin)
+                              .count(),
+                          exception.what());
+                VkComputePipelineCreateInfo retry_ci = compute_ci;
+                retry_ci.flags |= VK_PIPELINE_CREATE_DISABLE_OPTIMIZATION_BIT;
+                build(retry_ci);
+                LOG_INFO(Render_Vulkan, "Adreno built compute shader {:016X} unoptimized",
+                         shader_hash);
+            }
+            if ((flags & VK_PIPELINE_CREATE_DISABLE_OPTIMIZATION_BIT) != 0) {
+                LOG_INFO(Render_Vulkan,
+                         "Built compute shader {:016X} unoptimized in {} ms ({})", shader_hash,
+                         std::chrono::duration_cast<std::chrono::milliseconds>(
+                             std::chrono::steady_clock::now() - begin)
+                             .count(),
+                         describe());
+            }
         } catch (const vk::Exception& exception) {
-            LOG_CRITICAL(Render_Vulkan, "Adreno rejected compute shader {:016X}: {}", shader_hash,
-                         exception.what());
+            LOG_CRITICAL(Render_Vulkan, "Adreno rejected compute shader {:016X} ({}): {}",
+                         shader_hash, describe(), exception.what());
             std::scoped_lock lock{build_mutex};
             is_built = true;
             build_condvar.notify_one();

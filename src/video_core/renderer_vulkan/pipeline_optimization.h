@@ -16,6 +16,16 @@ inline bool BuildsUnoptimized(VkDriverId driver_id, u64 shader_hash) {
         0xeff3ccbe1438679dULL, // compute shader built as the AV1 intro starts: 6 min (#200)
         0xf9ea14a22394f5b1ULL, // compute shader built as the AV1 intro starts: 18 min (#200)
     };
+    // Ocarina of Time, Adreno 830 driver 512.800.64 (Galaxy S25 Ultra): the compute shader run
+    // right after the first cutscene. The optimizing compiler grinds for 4 s, fails with
+    // VK_ERROR_UNKNOWN and the device is lost moments later.
+    static constexpr std::array<u64, 1> qualcomm_proprietary{
+        0x331e607152ce78d5ULL,
+    };
+    if (driver_id == VK_DRIVER_ID_QUALCOMM_PROPRIETARY) {
+        return std::ranges::find(qualcomm_proprietary, shader_hash) !=
+               qualcomm_proprietary.end();
+    }
     return driver_id == VK_DRIVER_ID_AMD_PROPRIETARY &&
            std::ranges::find(amd_proprietary, shader_hash) != amd_proprietary.end();
 }
