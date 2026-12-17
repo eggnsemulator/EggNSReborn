@@ -45,6 +45,7 @@
 #include "video_core/renderer_vulkan/mesh_fallback_limits.h"
 #include "video_core/renderer_vulkan/maxwell_to_vk.h"
 #include "video_core/renderer_vulkan/pipeline_helper.h"
+#include "video_core/renderer_vulkan/pipeline_optimization.h"
 #include "video_core/renderer_vulkan/pipeline_shader_emission.h"
 #include "video_core/renderer_vulkan/pipeline_statistics.h"
 #include "video_core/renderer_vulkan/vertex_repack.h"
@@ -2436,8 +2437,27 @@ ComputePipelineCacheEntry PipelineCache::CreateComputePipeline(
         env.Dump(hash, key.unique_hash);
     }
 
-    auto program{TranslateProgram(pools.inst, pools.block, env, cfg, host_info)};
     const VkDriverIdKHR driver_id = device.GetDriverID();
+    Shader::IR::Program program;
+    bool lowered_int64{};
+    if (host_info.support_int64 && LowersInt64(driver_id, key.unique_hash)) {
+        Shader::HostTranslateInfo lowered_info{host_info};
+        lowered_info.support_int64 = false;
+        try {
+            program = TranslateProgram(pools.inst, pools.block, env, cfg, lowered_info);
+            lowered_int64 = true;
+        } catch (const Shader::Exception& exception) {
+            LOG_WARNING(Render_Vulkan,
+                        "Compute shader {:016x} cannot be built without int64 ({}); building it "
+                        "as is",
+                        key.unique_hash, exception.what());
+            pools.block.Free();
+            pools.inst.Free();
+        }
+    }
+    if (!lowered_int64) {
+        program = TranslateProgram(pools.inst, pools.block, env, cfg, host_info);
+    }
     const bool needs_shared_mem_clamp =
         driver_id == VK_DRIVER_ID_QUALCOMM_PROPRIETARY ||
         driver_id == VK_DRIVER_ID_ARM_PROPRIETARY || driver_id == VK_DRIVER_ID_MOLTENVK;
@@ -2450,7 +2470,16 @@ ComputePipelineCacheEntry PipelineCache::CreateComputePipeline(
                     max_shared_memory / 1024);
         program.shared_memory_size = max_shared_memory;
     }
-    std::vector<u32> code{EmitSPIRV(profile, program)};
+    std::vector<u32> code;
+    if (lowered_int64) {
+        Shader::Profile lowered_profile{profile};
+        lowered_profile.support_int64 = false;
+        code = EmitSPIRV(lowered_profile, program);
+        LOG_INFO(Render_Vulkan, "Compute shader {:016x}: int64 lowered to 32-bit for this driver",
+                 key.unique_hash);
+    } else {
+        code = EmitSPIRV(profile, program);
+    }
     device.SaveShader(code);
     vk::ShaderModule spv_module{BuildShader(device, code)};
 
