@@ -1801,8 +1801,27 @@ GraphicsPipeline* PipelineCache::BuiltPipeline(GraphicsPipeline* pipeline) noexc
     if (pipeline->IsBuilt()) {
         return pipeline;
     }
+    // A draw that waits for its pipeline waits here, on the GPU thread, and gives up on a build
+    // that takes far too long: Turnip can hang compiling some emulated mesh pipelines (Ocarina
+    // of Time, Adreno 830), and the Vulkan worker waiting for one would freeze the game. The
+    // draws of an abandoned pipeline are skipped until its build completes.
+    const auto wait_or_abandon = [pipeline]() -> GraphicsPipeline* {
+        if (pipeline->BuildAbandoned()) {
+            return nullptr;
+        }
+        constexpr auto limit = std::chrono::seconds{3};
+        if (pipeline->WaitBuilt(limit)) {
+            return pipeline;
+        }
+        pipeline->AbandonBuild();
+        LOG_WARNING(Render_Vulkan,
+                    "Pipeline {:016x} has been building for over {} s; skipping its draws until "
+                    "the build finishes (the driver may be stuck compiling it)",
+                    pipeline->Hash(), limit.count());
+        return nullptr;
+    };
     if (!use_asynchronous_shaders) {
-        return pipeline;
+        return wait_or_abandon();
     }
     // EDEN_NX2_ASYNC_DISCARD=1: skip native draws whose pipeline is still building instead of
     // waiting for it (experimental; the draw may be missing for a frame or more).
@@ -1842,8 +1861,7 @@ GraphicsPipeline* PipelineCache::BuiltPipeline(GraphicsPipeline* pipeline) noexc
     if (native) {
         switch (DecideNativePending(mode, can_discard, native_wait_budget_us)) {
         case NativeDrawAction::Wait:
-            discard = false;
-            break;
+            return wait_or_abandon();
         case NativeDrawAction::Skip:
             discard = true;
             break;
