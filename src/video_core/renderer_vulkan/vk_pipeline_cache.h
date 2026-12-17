@@ -264,6 +264,10 @@ private:
     /// and yuzu_cmd load with a stop token that never stops
     std::stop_source serialization_stop;
     Common::ThreadWorker workers;
+    /// Builds emulated mesh pipelines (mesh programs run as compute). Turnip takes 15 to 30 s to
+    /// compile some of them (Ocarina of Time); on their own thread they cannot hold up every
+    /// other pipeline queued behind them.
+    Common::ThreadWorker mesh_workers;
     Common::ThreadWorker serialization_thread;
     DynamicFeatures dynamic_features;
     PipelinePrebuild<GraphicsPipelineCacheKey, GraphicsPipeline> background_pipelines;

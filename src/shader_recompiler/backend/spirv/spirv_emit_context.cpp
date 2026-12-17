@@ -1014,8 +1014,9 @@ void EmitContext::DefineGlobalMemoryFunctions(const IR::Program& program) {
     // unrolled form repeats 32 base reads and 64-bit compares in every access function, and
     // drivers inline those at each access: Ocarina of Time's 331e607152ce78d5 grew to tens of
     // thousands of instructions that Qualcomm's compiler fails on.
+    // Worth it once the unrolled tests are many; 331e607152ce78d5 has 32 buffers.
     const bool compact{profile.compact_global_memory && info.native_global_bounds &&
-                       num_buffers > 0};
+                       num_buffers >= 8};
     Id resolve_func{};
     if (compact) {
         const Id bases_type{TypeArray(U64, Const(static_cast<u32>(num_buffers)))};

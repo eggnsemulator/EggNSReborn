@@ -345,6 +345,12 @@ ComputePipeline::ComputePipeline(const Device& device_, Scheduler& scheduler, vk
                 LOG_INFO(Render_Vulkan, "Adreno built compute shader {:016X} unoptimized",
                          shader_hash);
             }
+            if (const auto elapsed = std::chrono::steady_clock::now() - begin;
+                elapsed > std::chrono::seconds{2}) {
+                LOG_WARNING(Render_Vulkan, "Compute shader {:016X} took {:.1f} s to compile ({})",
+                            shader_hash, std::chrono::duration<double>(elapsed).count(),
+                            describe());
+            }
             if ((flags & VK_PIPELINE_CREATE_DISABLE_OPTIMIZATION_BIT) != 0) {
                 LOG_INFO(Render_Vulkan,
                          "Built compute shader {:016X} unoptimized in {} ms ({})", shader_hash,

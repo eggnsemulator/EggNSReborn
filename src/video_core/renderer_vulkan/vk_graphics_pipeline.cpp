@@ -1442,16 +1442,31 @@ void GraphicsPipeline::MakePipeline(VkRenderPass render_pass) {
                 },
                 *pipeline_cache);
         };
+        // Which part of an emulated mesh pipeline the driver is slow on (Turnip: 15-30 s).
+        const auto timed = [&](const char* part, auto&& build_part) {
+            const auto part_begin = std::chrono::steady_clock::now();
+            auto result = build_part();
+            const auto elapsed = std::chrono::steady_clock::now() - part_begin;
+            if (elapsed > std::chrono::seconds{1}) {
+                LOG_WARNING(Render_Vulkan, "Mesh pipeline {:016x}: {} took {:.1f} s to compile",
+                            key.Hash(), part,
+                            std::chrono::duration<double>(elapsed).count());
+            }
+            return result;
+        };
         mesh_vertex_module = BuildShader(device, mesh_emulation->vertex_spirv);
-        mesh_compute_pipeline = make_compute(*spv_modules[mesh_emulation->mesh_stage],
-                                             *pipeline_layout,
-                                             &stage_infos[mesh_emulation->mesh_stage]);
+        mesh_compute_pipeline = timed("the mesh program", [&] {
+            return make_compute(*spv_modules[mesh_emulation->mesh_stage], *pipeline_layout,
+                                &stage_infos[mesh_emulation->mesh_stage]);
+        });
         if (mesh_emulation->has_task) {
-            task_compute_pipeline =
-                make_compute(*spv_modules[0], *pipeline_layout, &stage_infos[0]);
+            task_compute_pipeline = timed("the task program", [&] {
+                return make_compute(*spv_modules[0], *pipeline_layout, &stage_infos[0]);
+            });
             distribution_module = BuildShader(device, mesh_emulation->distribution_spirv);
-            distribution_pipeline =
-                make_compute(*distribution_module, *distribution_layout, nullptr);
+            distribution_pipeline = timed("the distribution pass", [&] {
+                return make_compute(*distribution_module, *distribution_layout, nullptr);
+            });
         }
     }
     FixedPipelineState::DynamicState dynamic{};
@@ -1895,6 +1910,7 @@ void GraphicsPipeline::MakePipeline(VkRenderPass render_pass) {
     const bool unoptimized = (flags & VK_PIPELINE_CREATE_DISABLE_OPTIMIZATION_BIT) != 0;
     const auto trace_begin = std::chrono::steady_clock::now();
     TracePipelineBuild("BEGIN", "graphics", key.Hash(), key.unique_hashes, unoptimized);
+    const auto graphics_begin = std::chrono::steady_clock::now();
     pipeline = device.GetLogical().CreateGraphicsPipeline({
         .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
         .pNext = nullptr,
@@ -1920,6 +1936,11 @@ void GraphicsPipeline::MakePipeline(VkRenderPass render_pass) {
         .basePipelineHandle = nullptr,
         .basePipelineIndex = 0,
     }, *pipeline_cache);
+    if (const auto elapsed = std::chrono::steady_clock::now() - graphics_begin;
+        mesh_emulation && elapsed > std::chrono::seconds{1}) {
+        LOG_WARNING(Render_Vulkan, "Mesh pipeline {:016x}: the draw took {:.1f} s to compile",
+                    key.Hash(), std::chrono::duration<double>(elapsed).count());
+    }
     TracePipelineBuild("END", "graphics", key.Hash(), key.unique_hashes, unoptimized,
                        std::chrono::duration<double, std::milli>(
                            std::chrono::steady_clock::now() - trace_begin)
