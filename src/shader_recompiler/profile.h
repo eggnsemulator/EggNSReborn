@@ -23,6 +23,10 @@ struct Profile {
     bool support_uniform_and_storage_buffer_16bit{};
     bool support_storage_buffer_16bit{};
     bool support_int64{};
+    /// Mark the global memory emulation functions DontInline. Their bodies test the address
+    /// against every bound storage buffer, and inlining them at each access can make a shader too
+    /// large for a driver's compiler.
+    bool dont_inline_global_memory{};
     bool support_vertex_instance_id{};
     bool support_float_controls{};
     bool support_separate_denorm_behavior{};
