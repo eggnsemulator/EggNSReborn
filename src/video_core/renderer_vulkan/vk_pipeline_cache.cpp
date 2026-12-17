@@ -2455,11 +2455,11 @@ ComputePipelineCacheEntry PipelineCache::CreateComputePipeline(
     std::vector<u32> code;
     if (outline_global) {
         Shader::Profile outlined_profile{profile};
-        outlined_profile.dont_inline_global_memory = true;
+        outlined_profile.compact_global_memory = true;
         code = EmitSPIRV(outlined_profile, program);
         LOG_INFO(Render_Vulkan,
-                 "Compute shader {:016x}: global memory functions kept out of line for this "
-                 "driver; {} SPIR-V words, dumped to the dump folder",
+                 "Compute shader {:016x}: compact global memory routing for this driver; {} "
+                 "SPIR-V words, dumped to the dump folder",
                  key.unique_hash, code.size());
         GPU::Logging::DumpSpirvShader(key.unique_hash,
                                       std::span<const u32>(code.data(), code.size()));

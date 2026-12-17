@@ -138,6 +138,9 @@ void AlphaTest(EmitContext& ctx) {
 } // Anonymous namespace
 
 void EmitPrologue(EmitContext& ctx) {
+    if (Sirit::ValidId(ctx.init_global_bases_func)) {
+        ctx.OpFunctionCall(ctx.void_id, ctx.init_global_bases_func);
+    }
     if (ctx.stage == Stage::Fragment && ctx.runtime_info.dual_source_blend) {
         // Initialize dual-source blending outputs - prevents MoltenVK crash.
         const Id zero{ctx.Const(0.0f)};

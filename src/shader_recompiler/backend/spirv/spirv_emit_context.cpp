@@ -974,15 +974,10 @@ void EmitContext::DefineGlobalMemoryFunctions(const IR::Program& program) {
     }
     using DefPtr = Id StorageDefinitions::*;
     const Id zero{u32_zero_value};
-    const spv::FunctionControlMask global_function_control{
-        profile.dont_inline_global_memory ? spv::FunctionControlMask::DontInline
-                                          : spv::FunctionControlMask::MaskNone};
-    const auto define_body{[&](DefPtr ssbo_member, Id addr, Id element_pointer, u32 shift,
-                               auto&& callback) {
-        AddLabel();
-        const size_t num_buffers{info.storage_buffers_descriptors.size()};
-        const u64 ssbo_align_mask{~(profile.min_ssbo_alignment - 1U)};
-        const auto base_address{[&](size_t index) {
+    const spv::FunctionControlMask global_function_control{spv::FunctionControlMask::MaskNone};
+    const size_t num_buffers{info.storage_buffers_descriptors.size()};
+    const u64 ssbo_align_mask{~(profile.min_ssbo_alignment - 1U)};
+    const auto base_address{[&](size_t index) {
             const auto& ssbo{info.storage_buffers_descriptors[index]};
             const Id words{EmitGetCbufU32x2(*this, IR::Value{ssbo.cbuf_index},
                                            IR::Value{ssbo.cbuf_offset})};
@@ -1014,19 +1009,112 @@ void EmitContext::DefineGlobalMemoryFunctions(const IR::Program& program) {
                 U32[2], load_word(word_index), load_word(OpIAdd(U32[1], word_index, Const(1U))))};
             return OpBitwiseAnd(U64, OpBitcast(U64, pointer_words), Constant(U64, ssbo_align_mask));
         }};
-        const auto access{[&](size_t index, Id ssbo_addr, Id cond) {
+    // Compact routing (Profile::compact_global_memory): the buffer bases are read once per
+    // invocation by the prologue, and one resolver loop finds the buffer for an address. The
+    // unrolled form repeats 32 base reads and 64-bit compares in every access function, and
+    // drivers inline those at each access: Ocarina of Time's 331e607152ce78d5 grew to tens of
+    // thousands of instructions that Qualcomm's compiler fails on.
+    const bool compact{profile.compact_global_memory && info.native_global_bounds &&
+                       num_buffers > 0};
+    Id resolve_func{};
+    if (compact) {
+        const Id bases_type{TypeArray(U64, Const(static_cast<u32>(num_buffers)))};
+        global_bases = AddGlobalVariable(TypePointer(spv::StorageClass::Private, bases_type),
+                                         spv::StorageClass::Private);
+        if (profile.supported_spirv >= 0x00010400) {
+            interfaces.push_back(global_bases);
+        }
+        const Id private_u64{TypePointer(spv::StorageClass::Private, U64)};
+        init_global_bases_func =
+            OpFunction(void_id, spv::FunctionControlMask::MaskNone, TypeFunction(void_id));
+        AddLabel();
+        for (size_t index = 0; index < num_buffers; ++index) {
+            OpStore(OpAccessChain(private_u64, global_bases, Const(static_cast<u32>(index))),
+                    base_address(index));
+        }
+        OpReturn();
+        OpFunctionEnd();
+
+        // u32x2 resolve(u64 addr): the buffer whose base is the closest at or below the
+        // address, and the byte offset into it; ~0 when none is.
+        resolve_func = OpFunction(U32[2], spv::FunctionControlMask::MaskNone,
+                                  TypeFunction(U32[2], U64));
+        const Id addr{OpFunctionParameter(U64)};
+        AddLabel();
+        const Id fn_u32{TypePointer(spv::StorageClass::Function, U32[1])};
+        const Id fn_u64{TypePointer(spv::StorageClass::Function, U64)};
+        const Id i_var{AddLocalVariable(fn_u32, spv::StorageClass::Function)};
+        const Id best_index_var{AddLocalVariable(fn_u32, spv::StorageClass::Function)};
+        const Id best_distance_var{AddLocalVariable(fn_u64, spv::StorageClass::Function)};
+        OpStore(i_var, zero);
+        OpStore(best_index_var, Const(~0U));
+        OpStore(best_distance_var, Constant(U64, ~u64{0}));
+        const Id header_label{OpLabel()};
+        const Id test_label{OpLabel()};
+        const Id body_label{OpLabel()};
+        const Id continue_label{OpLabel()};
+        const Id merge_label{OpLabel()};
+        OpBranch(header_label);
+
+        AddLabel(header_label);
+        OpLoopMerge(merge_label, continue_label, spv::LoopControlMask::DontUnroll);
+        OpBranch(test_label);
+
+        AddLabel(test_label);
+        const Id i{OpLoad(U32[1], i_var)};
+        OpBranchConditional(OpULessThan(U1, i, Const(static_cast<u32>(num_buffers))),
+                            body_label, merge_label);
+
+        AddLabel(body_label);
+        const Id base{OpLoad(U64, OpAccessChain(private_u64, global_bases, i))};
+        const Id distance{OpISub(U64, addr, base)};
+        const Id best_distance{OpLoad(U64, best_distance_var)};
+        const Id better{OpLogicalAnd(U1, OpUGreaterThanEqual(U1, addr, base),
+                                     OpULessThan(U1, distance, best_distance))};
+        OpStore(best_distance_var, OpSelect(U64, better, distance, best_distance));
+        OpStore(best_index_var,
+                OpSelect(U32[1], better, i, OpLoad(U32[1], best_index_var)));
+        OpBranch(continue_label);
+
+        AddLabel(continue_label);
+        OpStore(i_var, OpIAdd(U32[1], i, Const(1U)));
+        OpBranch(header_label);
+
+        AddLabel(merge_label);
+        OpReturnValue(OpCompositeConstruct(
+            U32[2], OpLoad(U32[1], best_index_var),
+            OpUConvert(U32[1], OpLoad(U64, best_distance_var))));
+        OpFunctionEnd();
+    }
+    const auto define_body{[&](DefPtr ssbo_member, Id addr, Id element_pointer, u32 shift,
+                               auto&& callback) {
+        AddLabel();
+        const auto access{[&](size_t index, auto&& offset_of, Id cond) {
             const Id then_label{OpLabel()};
             const Id else_label{OpLabel()};
             OpSelectionMerge(else_label, spv::SelectionControlMask::MaskNone);
             OpBranchConditional(cond, then_label, else_label);
             AddLabel(then_label);
             const Id ssbo_id{ssbos[index].*ssbo_member};
-            const Id ssbo_offset{OpUConvert(U32[1], OpISub(U64, addr, ssbo_addr))};
+            const Id ssbo_offset{offset_of()};
             const Id ssbo_index{OpShiftRightLogical(U32[1], ssbo_offset, Const(shift))};
             const Id ssbo_pointer{OpAccessChain(element_pointer, ssbo_id, zero, ssbo_index)};
             callback(ssbo_pointer, ssbo_id, ssbo_index);
             AddLabel(else_label);
         }};
+        const auto offset_from{[&](Id ssbo_addr) {
+            return [&, ssbo_addr] { return OpUConvert(U32[1], OpISub(U64, addr, ssbo_addr)); };
+        }};
+        if (compact) {
+            const Id resolved{OpFunctionCall(U32[2], resolve_func, addr)};
+            const Id found{OpCompositeExtract(U32[1], resolved, 0)};
+            const Id offset{OpCompositeExtract(U32[1], resolved, 1)};
+            for (size_t index = 0; index < num_buffers; ++index) {
+                access(index, [offset] { return offset; },
+                       OpIEqual(U1, found, Const(static_cast<u32>(index))));
+            }
+            return;
+        }
         if (info.native_global_bounds) {
             // Native pointers carry no NVN size word. The address belongs to the candidate buffer
             // whose base is the closest one at or below it (bounds come from the binding).
@@ -1042,7 +1130,7 @@ void EmitContext::DefineGlobalMemoryFunctions(const IR::Program& program) {
                 best_index = OpSelect(U32[1], better, Const(static_cast<u32>(index)), best_index);
             }
             for (size_t index = 0; index < num_buffers; ++index) {
-                access(index, bases[index],
+                access(index, offset_from(bases[index]),
                        OpIEqual(U1, best_index, Const(static_cast<u32>(index))));
             }
             return;
@@ -1059,7 +1147,7 @@ void EmitContext::DefineGlobalMemoryFunctions(const IR::Program& program) {
             const Id ssbo_end{OpIAdd(U64, ssbo_addr, ssbo_size)};
             const Id cond{OpLogicalAnd(U1, OpUGreaterThanEqual(U1, addr, ssbo_addr),
                                        OpULessThan(U1, addr, ssbo_end))};
-            access(index, ssbo_addr, cond);
+            access(index, offset_from(ssbo_addr), cond);
         }
     }};
     const auto define_load{[&](DefPtr ssbo_member, Id element_pointer, Id type, u32 shift) {
