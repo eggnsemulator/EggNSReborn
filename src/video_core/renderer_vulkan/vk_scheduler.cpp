@@ -630,7 +630,10 @@ void Scheduler::WorkerThread(std::stop_token stop_token) {
             // Perform the work, tracking whether the chunk was a submission
             // before executing.
             const bool has_submit = work->HasSubmit();
+            worker_chunk_since.store(std::chrono::steady_clock::now().time_since_epoch().count(),
+                                     std::memory_order_relaxed);
             work->ExecuteAll(current_cmdbuf, current_upload_cmdbuf);
+            worker_chunk_since.store(0, std::memory_order_relaxed);
 
             // If the chunk was a submission, reallocate the command buffer.
             if (has_submit) {
@@ -771,6 +774,27 @@ void Scheduler::HangWatchdog(std::stop_token token) {
                     worker_idle ? "idle with nothing queued" : "busy or with work queued",
                     gpu_pending ? "submitted GPU work is unfinished"
                                 : "every submission finished (the stall is not on the GPU)");
+        const auto seconds_since = [&now](std::chrono::steady_clock::rep since) {
+            return std::chrono::duration_cast<std::chrono::seconds>(
+                       now - std::chrono::steady_clock::time_point{
+                                 std::chrono::steady_clock::duration{since}})
+                .count();
+        };
+        if (const auto chunk = worker_chunk_since.load(std::memory_order_relaxed); chunk != 0) {
+            LOG_WARNING(Render_Vulkan, "Hang watchdog: the worker has been in one command chunk "
+                                       "for {} s",
+                        seconds_since(chunk));
+        }
+        if (const char* what = worker_wait_what.load(std::memory_order_acquire)) {
+            LOG_WARNING(Render_Vulkan,
+                        "Hang watchdog: the worker has waited {} s for {} {:016x} (the build {} "
+                        "when the wait began)",
+                        seconds_since(worker_wait_since.load(std::memory_order_relaxed)), what,
+                        worker_wait_hash.load(std::memory_order_relaxed),
+                        worker_wait_started.load(std::memory_order_relaxed)
+                            ? "had started"
+                            : "had not started: it was still queued");
+        }
         if (gpu_pending) {
             ReportStall(next_tick - 1, gpu_tick, next_tick, 0);
         }

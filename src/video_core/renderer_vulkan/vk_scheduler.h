@@ -7,6 +7,7 @@
 #pragma once
 
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstddef>
@@ -59,6 +60,19 @@ public:
         if (MasterSemaphore::HangWatchEnabled()) {
             Record([this, name](vk::CommandBuffer) { HangRecord(name); });
         }
+    }
+
+    /// Worker thread: what it is blocked on, for the hang watchdog (a pipeline build and its hash,
+    /// and whether the build had started when the wait began).
+    void BeginWorkerWait(const char* what, u64 hash, bool started) noexcept {
+        worker_wait_hash.store(hash, std::memory_order_relaxed);
+        worker_wait_started.store(started, std::memory_order_relaxed);
+        worker_wait_since.store(std::chrono::steady_clock::now().time_since_epoch().count(),
+                                std::memory_order_relaxed);
+        worker_wait_what.store(what, std::memory_order_release);
+    }
+    void EndWorkerWait() noexcept {
+        worker_wait_what.store(nullptr, std::memory_order_release);
     }
 
     explicit Scheduler(const Device& device, StateTracker& state_tracker);
@@ -531,6 +545,12 @@ private:
     std::deque<HangSubmission> hang_submissions;
     /// Logs when the GPU tick stops advancing while work is pending, whoever waits for it.
     void HangWatchdog(std::stop_token token);
+    std::atomic<const char*> worker_wait_what{};
+    std::atomic<u64> worker_wait_hash{};
+    std::atomic_bool worker_wait_started{};
+    std::atomic<std::chrono::steady_clock::rep> worker_wait_since{};
+    /// Steady clock time the worker began its current command chunk; 0 between chunks.
+    std::atomic<std::chrono::steady_clock::rep> worker_chunk_since{};
     static constexpr u32 TraceMaxWork = 4096;
     struct WorkTrace {
         u64 hash{};
