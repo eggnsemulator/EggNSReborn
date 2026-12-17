@@ -298,6 +298,18 @@ public:
         return build->Failed();
     }
 
+    /// The GPU thread gave up waiting for this build (see PipelineCache::BuiltPipeline).
+    [[nodiscard]] bool BuildAbandoned() const noexcept {
+        return build_abandoned.load(std::memory_order_relaxed);
+    }
+    void AbandonBuild() noexcept {
+        build_abandoned.store(true, std::memory_order_relaxed);
+    }
+
+    [[nodiscard]] u64 Hash() const noexcept {
+        return key.Hash();
+    }
+
     /// Fast draw (nx2_fast_draw.h): whether draws can keep the image views and samplers the last
     /// captured Configure resolved. Handles computed at draw time are resolved on every draw.
     [[nodiscard]] bool TakesDeltaDraws() const noexcept {
@@ -362,6 +374,7 @@ private:
     void Validate();
 
     const GraphicsPipelineCacheKey key;
+    std::atomic_bool build_abandoned{};
     Tegra::Engines::Maxwell3D* maxwell3d;
     Tegra::MemoryManager* gpu_memory;
     const Device& device;
