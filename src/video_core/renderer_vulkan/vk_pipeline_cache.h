@@ -16,6 +16,7 @@
 #include <unordered_set>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <type_traits>
 #include "common/container/unordered_map.h"
@@ -238,6 +239,10 @@ private:
 
     Shader::Profile profile;
     Shader::HostTranslateInfo host_info;
+    /// Qualcomm's own driver: shaders are translated without 64-bit integers, and only a compute
+    /// shader that cannot be emitted without them is translated again with these.
+    std::optional<Shader::Profile> int64_profile;
+    std::optional<Shader::HostTranslateInfo> int64_host_info;
 
     std::filesystem::path pipeline_cache_filename;
 

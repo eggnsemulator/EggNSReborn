@@ -15,6 +15,7 @@
 #include <mutex>
 #include <optional>
 #include <span>
+#include <string_view>
 #include <thread>
 #include <unordered_set>
 #include <vector>
@@ -703,6 +704,19 @@ PipelineCache::PipelineCache(Tegra::MaxwellDeviceMemoryManager& device_memory_,
         .needs_lrz_disable = driver_id == VK_DRIVER_ID_QUALCOMM_PROPRIETARY,
     };
     host_info.ApplyDescriptorLimitPolicy();
+    // Qualcomm's compiler takes seconds on shaders that address global memory with 64-bit
+    // integers, fails some of them and can crash: Ocarina of Time's scenery built in 4-16 s each
+    // and stopped drawing after its first cutscene on an Adreno 830 (512.800.64). Translate
+    // without them, as Hokkaido does, and give 64-bit integers, with compact global memory
+    // routing, only to compute shaders that cannot be emitted otherwise (global atomics).
+    if (driver_id == VK_DRIVER_ID_QUALCOMM_PROPRIETARY && profile.support_int64) {
+        int64_profile = profile;
+        int64_profile->compact_global_memory = true;
+        int64_host_info = host_info;
+        profile.support_int64 = false;
+        host_info.support_int64 = false;
+        LOG_INFO(Render_Vulkan, "Qualcomm driver: shaders use 64-bit integers only where needed");
+    }
 
     if (device.GetMaxVertexInputAttributes() < Maxwell::NumVertexAttributes) {
         LOG_WARNING(Render_Vulkan, "maxVertexInputAttributes is too low: {} < {}",
@@ -2498,33 +2512,39 @@ ComputePipelineCacheEntry PipelineCache::CreateComputePipeline(
     }
 
     const VkDriverIdKHR driver_id = device.GetDriverID();
-    auto program{TranslateProgram(pools.inst, pools.block, env, cfg, host_info)};
-    const bool outline_global{OutlinesGlobalMemory(driver_id, key.unique_hash)};
     const bool needs_shared_mem_clamp =
         driver_id == VK_DRIVER_ID_QUALCOMM_PROPRIETARY ||
         driver_id == VK_DRIVER_ID_ARM_PROPRIETARY || driver_id == VK_DRIVER_ID_MOLTENVK;
     const u32 max_shared_memory = device.GetMaxComputeSharedMemorySize();
-    if (needs_shared_mem_clamp && program.shared_memory_size > max_shared_memory) {
-        LOG_WARNING(Render_Vulkan,
-                    "Compute shader {:#016x} requests {}KB shared memory but device max is {}KB - clamping",
-                    key.unique_hash,
-                    program.shared_memory_size / 1024,
-                    max_shared_memory / 1024);
-        program.shared_memory_size = max_shared_memory;
-    }
+    const auto translate = [&](Shader::Maxwell::Flow::CFG& flow,
+                               const Shader::HostTranslateInfo& info) {
+        auto translated{TranslateProgram(pools.inst, pools.block, env, flow, info)};
+        if (needs_shared_mem_clamp && translated.shared_memory_size > max_shared_memory) {
+            LOG_WARNING(Render_Vulkan,
+                        "Compute shader {:#016x} requests {}KB shared memory but device max is {}KB - clamping",
+                        key.unique_hash,
+                        translated.shared_memory_size / 1024,
+                        max_shared_memory / 1024);
+            translated.shared_memory_size = max_shared_memory;
+        }
+        return translated;
+    };
+    auto program{translate(cfg, host_info)};
     std::vector<u32> code;
-    if (outline_global) {
-        Shader::Profile outlined_profile{profile};
-        outlined_profile.compact_global_memory = true;
-        code = EmitSPIRV(outlined_profile, program);
-        LOG_INFO(Render_Vulkan,
-                 "Compute shader {:016x}: compact global memory routing for this driver; {} "
-                 "SPIR-V words, dumped to the dump folder",
-                 key.unique_hash, code.size());
-        GPU::Logging::DumpSpirvShader(key.unique_hash,
-                                      std::span<const u32>(code.data(), code.size()));
-    } else {
+    try {
         code = EmitSPIRV(profile, program);
+    } catch (const Shader::Exception& exception) {
+        if (!int64_profile ||
+            std::string_view{exception.what()}.find("64-bit integers") == std::string_view::npos) {
+            throw;
+        }
+        Shader::Maxwell::Flow::CFG int64_cfg{env, pools.flow_block, env.StartAddress()};
+        program = translate(int64_cfg, *int64_host_info);
+        code = EmitSPIRV(*int64_profile, program);
+        LOG_INFO(Render_Vulkan,
+                 "Compute shader {:016x} needs 64-bit integers: built with them and compact "
+                 "global memory routing ({} SPIR-V words)",
+                 key.unique_hash, code.size());
     }
     device.SaveShader(code);
     vk::ShaderModule spv_module{BuildShader(device, code)};
