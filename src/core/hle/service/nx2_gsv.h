@@ -1989,6 +1989,14 @@ private:
                 m_stats.hitches += frame > 100'000 ? 1 : 0;
             }
             m_stats.last_present = entered;
+            // Every 10 s as well: in a slow scene 600 presents take minutes, and Android ends
+            // the app without a log line when memory runs out.
+            if (entered - m_last_memory_log >= std::chrono::seconds{10}) {
+                m_last_memory_log = entered;
+                const auto [rss_mib, available_mib] = ProcessMemoryMiB();
+                LOG_INFO(Service, "nx2:vi2 memory: app {} MiB, phone has {} MiB available",
+                         rss_mib, available_mib);
+            }
             if (++m_stats.presents == 600) {
                 const auto [rss_mib, available_mib] = ProcessMemoryMiB();
                 LOG_INFO(Service,
@@ -2043,6 +2051,7 @@ private:
     // Eden's GPU thread has processed the frame. Otherwise the game laps the GPU thread and
     // rewrites command memory it hasn't read yet.
     u32 m_wait_timeouts{};
+    std::chrono::steady_clock::time_point m_last_memory_log{};
     struct PresentStats {
         long long frame_us{}, fence_us{}, composite_us{}, pace_us{}, max_fence_us{};
         long long max_frame_us{}, hitches{};
