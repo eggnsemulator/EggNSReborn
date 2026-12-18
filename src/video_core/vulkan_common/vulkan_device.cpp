@@ -584,9 +584,7 @@ Device::Device(VkInstance instance_, vk::PhysicalDevice physical_, VkSurfaceKHR 
             }
             return model;
         }();
-        // Test switch (not for merging): EGGNS_TEST_NO_INT64=1 turns int64 off on every Adreno.
-        const char* const no_int64_test = std::getenv("EGGNS_TEST_NO_INT64");
-        if (adreno_model < 700 || (no_int64_test && no_int64_test[0] == '1')) {
+        if (adreno_model < 700) {
             LOG_WARNING(Render_Vulkan, "Adreno {} drivers: disabling shader int64", adreno_model);
             features.features.shaderInt64 = false;
         } else {

@@ -412,12 +412,6 @@ BufferCacheRuntime::BufferCacheRuntime(const Device& device_, MemoryAllocator& m
         // Ocarina of Time's compute shaders with half their buffers unbound and their dispatches
         // skipped). As Lichii nx2.
         max_dynamic_storage_buffers = device.GetMaxPerStageDescriptorStorageBuffers();
-        // Test switch (not for merging): EGGNS_TEST_SSBO_DYNAMIC=1 restores the dynamic limit.
-        if (const char* test = std::getenv("EGGNS_TEST_SSBO_DYNAMIC"); test && test[0] == '1') {
-            max_dynamic_storage_buffers = device.GetMaxDescriptorSetStorageBuffersDynamic();
-            LOG_WARNING(Render_Vulkan, "EGGNS_TEST_SSBO_DYNAMIC: storage buffers capped at {}",
-                        max_dynamic_storage_buffers);
-        }
         LOG_INFO(Render_Vulkan,
                  "Storage buffers per stage: {} (descriptor set: {}, dynamic: {})",
                  max_dynamic_storage_buffers, device.GetMaxDescriptorSetStorageBuffers(),
