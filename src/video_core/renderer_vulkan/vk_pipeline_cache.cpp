@@ -1830,7 +1830,20 @@ GraphicsPipeline* PipelineCache::BuiltPipeline(GraphicsPipeline* pipeline) noexc
     // that takes far too long: Turnip can hang compiling some emulated mesh pipelines (Ocarina
     // of Time, Adreno 830), and the Vulkan worker waiting for one would freeze the game. The
     // draws of an abandoned pipeline are skipped until its build completes.
+    // Test switch (not for merging): EGGNS_TEST_WAIT_PIPELINES=1 waits for every pipeline as main
+    // does, never skipping draws.
+    static const bool wait_all = [] {
+        const char* value = std::getenv("EGGNS_TEST_WAIT_PIPELINES");
+        const bool enabled = value != nullptr && value[0] == '1';
+        if (enabled) {
+            LOG_WARNING(Render_Vulkan, "EGGNS_TEST_WAIT_PIPELINES: draws wait for their pipeline");
+        }
+        return enabled;
+    }();
     const auto wait_or_abandon = [pipeline]() -> GraphicsPipeline* {
+        if (wait_all) {
+            return pipeline;
+        }
         if (pipeline->BuildAbandoned()) {
             return nullptr;
         }
