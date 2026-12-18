@@ -92,8 +92,11 @@ object CrashReporter {
             val lastSeen = prefs.getLong(LAST_EXIT_KEY, 0L)
             val manager = context.getSystemService(ActivityManager::class.java) ?: return ""
             val exits = manager.getHistoricalProcessExitReasons(context.packageName, 0, 8)
-            val newest = exits.maxOfOrNull { it.timestamp } ?: return ""
-            prefs.edit().putLong(LAST_EXIT_KEY, maxOf(newest, lastSeen)).apply()
+            val newest = exits.maxOfOrNull { it.timestamp } ?: 0L
+            // With no exit on record yet, mark now: otherwise the first crash after installing
+            // would be taken for an old exit and never shown.
+            val mark = if (lastSeen == 0L) maxOf(newest, System.currentTimeMillis()) else newest
+            prefs.edit().putLong(LAST_EXIT_KEY, maxOf(mark, lastSeen)).apply()
             if (lastSeen == 0L) {
                 // First launch with this reporter: older exits may be from long ago.
                 return ""
