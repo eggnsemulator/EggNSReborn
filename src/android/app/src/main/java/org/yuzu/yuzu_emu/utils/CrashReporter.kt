@@ -3,6 +3,8 @@
 
 package org.yuzu.yuzu_emu.utils
 
+import android.app.ActivityManager
+import android.app.ApplicationExitInfo
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -16,11 +18,16 @@ import org.yuzu.yuzu_emu.R
 
 /**
  * Keeps the last app crash (a Kotlin or Java exception) in a file, and shows it on the next
- * launch so it can be copied into a bug report. Native crashes in the emulator core are not
- * caught here; they go to the emulator log.
+ * launch so it can be copied into a bug report. Crashes in the emulator core are written by the
+ * native recorder (native_crash.cpp) to their own file and shown the same way. When Android ends
+ * the app itself (out of memory, a kill signal, a freeze) neither recorder runs, so on Android 11
+ * and newer the reason Android kept for that exit is shown as well.
  */
 object CrashReporter {
     private const val FILE_NAME = "last_crash.txt"
+    private const val NATIVE_FILE_NAME = "last_native_crash.txt"
+    private const val PREFS = "eggns_crash_reporter"
+    private const val LAST_EXIT_KEY = "last_exit_timestamp"
 
     fun install(context: Context) {
         val file = File(context.filesDir, FILE_NAME)
@@ -44,12 +51,21 @@ object CrashReporter {
     }
 
     fun showIfCrashed(activity: AppCompatActivity) {
-        val file = File(activity.filesDir, FILE_NAME)
-        if (!file.exists()) {
+        val files = listOf(FILE_NAME, NATIVE_FILE_NAME)
+            .map { File(activity.filesDir, it) }
+            .filter { it.exists() }
+        val exitReport = readExitReasons(activity)
+        if (files.isEmpty() && exitReport.isEmpty()) {
             return
         }
-        val report = file.readText().take(12000)
-        file.delete()
+        val report = (listOf(exitReport) + files.map { it.readText() })
+            .filter { it.isNotBlank() }
+            .joinToString("\n\n")
+            .take(12000)
+        files.forEach { it.delete() }
+        if (report.isBlank()) {
+            return
+        }
 
         MaterialAlertDialogBuilder(activity)
             .setTitle(R.string.eggns_crash_title)
@@ -61,5 +77,77 @@ object CrashReporter {
             }
             .setNegativeButton(R.string.close, null)
             .show()
+    }
+
+    /**
+     * Returns why Android ended the app since the last launch, if it was not the user or the app
+     * itself. Only exits newer than the last one reported are returned, so each is shown once.
+     */
+    private fun readExitReasons(context: Context): String {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            return ""
+        }
+        return try {
+            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val lastSeen = prefs.getLong(LAST_EXIT_KEY, 0L)
+            val manager = context.getSystemService(ActivityManager::class.java) ?: return ""
+            val exits = manager.getHistoricalProcessExitReasons(context.packageName, 0, 8)
+            val newest = exits.maxOfOrNull { it.timestamp } ?: return ""
+            prefs.edit().putLong(LAST_EXIT_KEY, maxOf(newest, lastSeen)).apply()
+            if (lastSeen == 0L) {
+                // First launch with this reporter: older exits may be from long ago.
+                return ""
+            }
+            exits.filter { it.timestamp > lastSeen && isUnexpected(it.reason) }
+                .sortedBy { it.timestamp }
+                .joinToString("\n\n") { describeExit(it) }
+                .let {
+                    if (it.isEmpty()) {
+                        it
+                    } else {
+                        "Egg NS Reborn ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})\n" +
+                            "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}), " +
+                            "${Build.MANUFACTURER} ${Build.MODEL}\n\n" + it
+                    }
+                }
+        } catch (_: Exception) {
+            ""
+        }
+    }
+
+    private fun isUnexpected(reason: Int): Boolean =
+        when (reason) {
+            ApplicationExitInfo.REASON_EXIT_SELF,
+            ApplicationExitInfo.REASON_USER_REQUESTED,
+            ApplicationExitInfo.REASON_USER_STOPPED,
+            ApplicationExitInfo.REASON_PACKAGE_UPDATED,
+            ApplicationExitInfo.REASON_PACKAGE_STATE_CHANGE,
+            ApplicationExitInfo.REASON_PERMISSION_CHANGE -> false
+            else -> true
+        }
+
+    private fun describeExit(info: ApplicationExitInfo): String {
+        val reason = when (info.reason) {
+            ApplicationExitInfo.REASON_LOW_MEMORY -> "Android closed it to free memory (low memory)"
+            ApplicationExitInfo.REASON_SIGNALED ->
+                "Android sent it signal ${info.status}" +
+                    if (info.status == 9) " (killed, often to free memory)" else ""
+            ApplicationExitInfo.REASON_CRASH_NATIVE -> "Native crash"
+            ApplicationExitInfo.REASON_CRASH -> "Java crash"
+            ApplicationExitInfo.REASON_ANR -> "Stopped responding (ANR)"
+            ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE -> "Used too much of a system resource"
+            ApplicationExitInfo.REASON_INITIALIZATION_FAILURE -> "Failed to start"
+            ApplicationExitInfo.REASON_DEPENDENCY_DIED -> "A process it depends on died"
+            ApplicationExitInfo.REASON_FREEZER -> "Ended while frozen by Android"
+            else -> "Other (code ${info.reason})"
+        }
+        val pssMb = info.pss / 1024
+        val rssMb = info.rss / 1024
+        return buildString {
+            appendLine("Android exit report: $reason")
+            appendLine("Process: ${info.processName}, at ${java.util.Date(info.timestamp)}")
+            appendLine("Memory at exit: PSS $pssMb MB, RSS $rssMb MB, importance ${info.importance}")
+            info.description?.takeIf { it.isNotBlank() }?.let { appendLine("Detail: $it") }
+        }.trimEnd()
     }
 }
