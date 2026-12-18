@@ -23,6 +23,7 @@
 #include <boost/container/small_vector.hpp>
 
 #include "common/alignment.h"
+#include "common/memory_detect.h"
 #include "common/scope_exit.h"
 #include "common/settings.h"
 #include "common/slot_vector.h"
@@ -522,6 +523,42 @@ void TextureCache<P>::TickFrame() {
             }
         }
     }
+#ifdef __ANDROID__
+    // A phone's GPU memory is its RAM, which the emulated console and Android need too: the driver's
+    // budget alone let Ocarina of Time's images reach 2.5 GiB with 1.7 GiB of RAM left, and Android
+    // closed the game. Keep the cache to what it holds plus the RAM still free above a reserve, and
+    // below the RAM's reserve give back half the shortfall at each check (Asterwake's rule).
+    if (phone_ram_check_frames++ % 30 == 0) {
+        const u64 total = Common::GetMemInfo().TotalPhysicalMemory;
+        const u64 available = Common::GetAvailablePhysicalMemory();
+        if (total != 0 && available != 0) {
+            const u64 reserve = (std::max)(total <= 12_GiB ? total / 12 : total / 32, u64{512_MiB});
+            u64 cap = available >= reserve
+                          ? total_used_memory + (available - reserve)
+                          : total_used_memory - (std::min)(total_used_memory, (reserve - available) / 2);
+            cap = (std::max)(cap, u64{512_MiB});
+            const u64 change = cap > phone_ram_cap ? cap - phone_ram_cap : phone_ram_cap - cap;
+            if (change >= 256_MiB && cap < phone_base_critical) {
+                LOG_INFO(HW_GPU,
+                         "Texture cache: phone RAM limit {} MiB ({} MiB in use, {} MiB of RAM "
+                         "available, {} MiB kept free)",
+                         cap >> 20, total_used_memory >> 20, available >> 20, reserve >> 20);
+            }
+            phone_ram_cap = cap;
+        }
+    }
+    if (critical_memory != phone_capped_critical || phone_base_critical == 0) {
+        // The thresholds were set again above: what the cap applies to.
+        phone_base_critical = critical_memory;
+        phone_base_expected = expected_memory;
+    }
+    if (phone_ram_cap != 0) {
+        critical_memory = (std::min)(phone_base_critical, phone_ram_cap);
+        expected_memory = (std::min)(phone_base_expected,
+                                     critical_memory - (std::min)(critical_memory / 4, u64{512_MiB}));
+        phone_capped_critical = critical_memory;
+    }
+#endif
     if constexpr (requires { runtime.CurrentTick(); }) {
         while (!gpu_sentenced_images.empty() &&
                runtime.IsFree(gpu_sentenced_images.front().tick)) {
