@@ -25,6 +25,9 @@
 #include <mutex>
 #include <utility>
 #include <vector>
+#if defined(__linux__) || defined(__ANDROID__)
+#include <unistd.h>
+#endif
 
 #include "common/alignment.h"
 #include "common/div_ceil.h"
@@ -1987,19 +1990,51 @@ private:
             }
             m_stats.last_present = entered;
             if (++m_stats.presents == 600) {
+                const auto [rss_mib, available_mib] = ProcessMemoryMiB();
                 LOG_INFO(Service,
                          "nx2:vi2 last 600 presents: frame {} us (max {}, {} over 100 ms), "
                          "blocked on the GPU fence {} us (max {}), composite {} us, vblank "
-                         "pacing {} us, {} ran a frame ahead",
+                         "pacing {} us, {} ran a frame ahead; app memory {} MiB, phone has {} "
+                         "MiB available",
                          m_stats.frame_us / 599, m_stats.max_frame_us, m_stats.hitches,
                          m_stats.fence_us / 600, m_stats.max_fence_us, m_stats.composite_us / 600,
-                         m_stats.pace_us / 600, m_stats.ran_ahead);
+                         m_stats.pace_us / 600, m_stats.ran_ahead, rss_mib, available_mib);
                 m_stats = {.last_present = entered};
             }
         }
         constexpr u64 AvailableSlots = 0x7fff;
         TipcReplyWords(ctx, {static_cast<u32>(AvailableSlots),
                              static_cast<u32>(AvailableSlots >> 32), 0, 0, 0, 0});
+    }
+
+    // Resident memory of this process and memory the phone still has available, in MiB, or -1
+    // where it can't be read. Android ends the app without any log line when memory runs out, so
+    // these numbers are the only trace of it.
+    static std::pair<long long, long long> ProcessMemoryMiB() {
+        long long rss = -1;
+        long long available = -1;
+#if defined(__linux__) || defined(__ANDROID__)
+        if (std::FILE* f = std::fopen("/proc/self/statm", "r")) {
+            long long size_pages = 0;
+            long long resident_pages = 0;
+            if (std::fscanf(f, "%lld %lld", &size_pages, &resident_pages) == 2) {
+                rss = resident_pages * static_cast<long long>(sysconf(_SC_PAGESIZE)) / (1024 * 1024);
+            }
+            std::fclose(f);
+        }
+        if (std::FILE* f = std::fopen("/proc/meminfo", "r")) {
+            char line[128];
+            while (std::fgets(line, sizeof(line), f)) {
+                long long kib = 0;
+                if (std::sscanf(line, "MemAvailable: %lld kB", &kib) == 1) {
+                    available = kib / 1024;
+                    break;
+                }
+            }
+            std::fclose(f);
+        }
+#endif
+        return {rss, available};
     }
 
     // The console's compositor frees a buffer only once its frame's GPU fence has passed, which
