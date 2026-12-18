@@ -540,7 +540,11 @@ PipelineCache::PipelineCache(Tegra::MaxwellDeviceMemoryManager& device_memory_,
                                                                      : GetTotalPipelineWorkers()},
       emission_budget{num_pipeline_workers},
       workers(num_pipeline_workers, "VkPipelineBuilder", {}, Common::ThreadPlacement::Background),
-      mesh_workers(1, "VkMeshPipelineBuilder", {}, Common::ThreadPlacement::Background),
+      mesh_workers(device.HasBrokenParallelShaderCompiling()
+                       ? 1ULL
+                       : std::clamp<size_t>(
+                             (std::max(std::thread::hardware_concurrency(), 2U) - 2U) / 2U, 1, 4),
+                   "VkMeshPipelineBuilder", {}, Common::ThreadPlacement::Background),
       serialization_thread(1, "VkPipelineSerialization", {}, Common::ThreadPlacement::Background),
       background_pipelines{64, 16 * 1024 * 1024, device.HasBrokenParallelShaderCompiling()} {
     const auto& float_control{device.FloatControlProperties()};
@@ -1818,8 +1822,14 @@ GraphicsPipeline* PipelineCache::BuiltPipeline(GraphicsPipeline* pipeline) noexc
         }
         // A build still queued behind slow ones is not worth a long stall: wait briefly for it
         // to start, then up to the full limit once it runs.
-        constexpr auto queued_limit = std::chrono::milliseconds{250};
-        constexpr auto limit = std::chrono::milliseconds{3000};
+        // Emulated mesh pipelines take seconds to compile on Adreno, and a scene brings dozens
+        // of them at once: waiting even 250 ms for each turned the first minute of Ocarina of
+        // Time's gameplay into a near-black slideshow. Their draws (foliage, props) are skipped
+        // until they are built instead, apart from a brief wait for one already compiling.
+        const bool mesh{pipeline->IsEmulatedMesh()};
+        const auto queued_limit = mesh ? std::chrono::milliseconds{0}
+                                       : std::chrono::milliseconds{250};
+        const auto limit = mesh ? std::chrono::milliseconds{50} : std::chrono::milliseconds{3000};
         const auto begin = std::chrono::steady_clock::now();
         if (!pipeline->BuildStarted()) {
             if (pipeline->WaitBuilt(queued_limit)) {
@@ -1827,6 +1837,9 @@ GraphicsPipeline* PipelineCache::BuiltPipeline(GraphicsPipeline* pipeline) noexc
             }
             if (!pipeline->BuildStarted()) {
                 pipeline->AbandonBuild();
+                if (mesh) {
+                    return nullptr;
+                }
                 LOG_WARNING(Render_Vulkan,
                             "Pipeline {:016x} is still queued behind slower builds; skipping its "
                             "draws until it is built",
@@ -1840,6 +1853,9 @@ GraphicsPipeline* PipelineCache::BuiltPipeline(GraphicsPipeline* pipeline) noexc
             return pipeline;
         }
         pipeline->AbandonBuild();
+        if (mesh) {
+            return nullptr;
+        }
         LOG_WARNING(Render_Vulkan,
                     "Pipeline {:016x} has been building for over {} s; skipping its draws until "
                     "the build finishes (the driver is slow or stuck compiling it)",
