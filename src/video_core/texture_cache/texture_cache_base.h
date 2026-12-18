@@ -180,6 +180,11 @@ class TextureCache : public VideoCommon::ChannelSetupCaches<TextureCacheChannelI
     u64 pressure_margin{};        ///< Extra room under the budget after images did not fit
     u64 pressure_quiet_frames{};  ///< Frames since the last such image
     u64 slack_margin{};           ///< Extra room for allocator block space the driver counts as used
+    u64 phone_ram_check_frames{};
+    u64 phone_ram_cap{};          ///< Android: the most the RAM still free allows, 0 = not known
+    u64 phone_base_critical{};    ///< The thresholds before that cap
+    u64 phone_base_expected{};
+    u64 phone_capped_critical{};
     u64 astc_opaque_images{};
     u64 astc_alpha_images{};
     Common::ScratchBuffer<u8> astc_scan_buffer;
