@@ -655,6 +655,14 @@ public:
             return true;
         }
         storage_fd = open(directory.c_str(), O_TMPFILE | O_RDWR | O_CLOEXEC, 0600);
+        if (storage_fd < 0) {
+            // Some file systems have no unnamed files: make a named one and remove its name.
+            std::string path = directory + "/ram_saver_XXXXXX";
+            storage_fd = mkstemp(path.data());
+            if (storage_fd >= 0) {
+                unlink(path.c_str());
+            }
+        }
         if (storage_fd < 0 || ftruncate(storage_fd, static_cast<off_t>(backing_size)) != 0) {
             LOG_WARNING(Common_Memory, "RAM saver: no storage file in {}: {}", directory,
                         strerror(errno));
@@ -1396,6 +1404,21 @@ void HostMemory::Protect(size_t virtual_offset, size_t length, MemoryPermission 
     const bool execute = True(perm & MemoryPermission::Execute);
     impl->Protect(virtual_offset + virtual_base_offset, length, read, write, execute);
 #endif
+}
+
+namespace {
+std::mutex storage_directory_mutex;
+std::string storage_directory;
+} // namespace
+
+void HostMemory::SetStorageDirectory(std::string directory) {
+    std::scoped_lock lk{storage_directory_mutex};
+    storage_directory = std::move(directory);
+}
+
+std::string HostMemory::StorageDirectory() {
+    std::scoped_lock lk{storage_directory_mutex};
+    return storage_directory;
 }
 
 size_t HostMemory::MoveToStorage(std::span<const std::pair<size_t, size_t>> ranges,

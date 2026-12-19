@@ -1570,8 +1570,12 @@ private:
     void RunRamSaver(std::stop_token stop) {
         auto& gpu_memory = system.Host1x().MemoryManager();
         auto& backing = system.DeviceMemory().buffer;
-        const std::string directory = Common::FS::GetEdenPathString(Common::FS::EdenPath::CacheDir);
-        Common::FS::CreateDirs(directory);
+        std::string directory = Common::HostMemory::StorageDirectory();
+        if (directory.empty()) {
+            directory = Common::FS::GetEdenPathString(Common::FS::EdenPath::CacheDir);
+            Common::FS::CreateDirs(directory);
+        }
+        LOG_INFO(Service, "nx2:gpu RAM saver: storage file in {}", directory);
         boost::icl::interval_set<size_t> pending;
         u64 moved_total = 0;
         while (!stop.stop_requested()) {
