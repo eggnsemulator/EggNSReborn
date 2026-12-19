@@ -88,6 +88,8 @@ add_library(
     math_util.h
     memory_detect.cpp
     memory_detect.h
+    memory_breakdown.cpp
+    memory_breakdown.h
     multi_level_page_table.cpp
     multi_level_page_table.h
     overflow.h
