@@ -1994,7 +1994,9 @@ private:
             if (entered - m_last_memory_log >= std::chrono::seconds{10}) {
                 m_last_memory_log = entered;
                 const auto [rss_mib, available_mib] = ProcessMemoryMiB();
-                LOG_INFO(Service, "nx2:vi2 memory: app {} MiB, phone has {} MiB available",
+                LOG_INFO(Service,
+                         "nx2:vi2 memory: app {} MiB (with what Android swapped out), "
+                         "phone has {} MiB available",
                          rss_mib, available_mib);
             }
             if (++m_stats.presents == 600) {
@@ -2022,7 +2024,26 @@ private:
         long long rss = -1;
         long long available = -1;
 #if defined(__linux__) || defined(__ANDROID__)
-        if (std::FILE* f = std::fopen("/proc/self/statm", "r")) {
+        // Resident plus swapped out: Android moves a game's memory to compressed swap under
+        // pressure, and resident memory alone then looks as if the game had shrunk.
+        if (std::FILE* f = std::fopen("/proc/self/status", "r")) {
+            char line[128];
+            long long resident_kib = -1;
+            long long swap_kib = 0;
+            while (std::fgets(line, sizeof(line), f)) {
+                long long kib = 0;
+                if (std::sscanf(line, "VmRSS: %lld kB", &kib) == 1) {
+                    resident_kib = kib;
+                } else if (std::sscanf(line, "VmSwap: %lld kB", &kib) == 1) {
+                    swap_kib = kib;
+                }
+            }
+            std::fclose(f);
+            if (resident_kib >= 0) {
+                rss = (resident_kib + swap_kib) / 1024;
+            }
+        }
+        if (std::FILE* f = rss < 0 ? std::fopen("/proc/self/statm", "r") : nullptr) {
             long long size_pages = 0;
             long long resident_pages = 0;
             if (std::fscanf(f, "%lld %lld", &size_pages, &resident_pages) == 2) {
