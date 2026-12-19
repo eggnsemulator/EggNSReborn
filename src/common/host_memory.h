@@ -9,6 +9,7 @@
 #include <atomic>
 #include <memory>
 #include <optional>
+#include <string>
 #include <vector>
 #include "common/common_funcs.h"
 #include "common/common_types.h"
@@ -63,8 +64,17 @@ public:
     /// it needs RAM. The contents stay; using the pages brings them back.
     void HintCold(size_t physical_offset, size_t length,
                   std::optional<size_t> virtual_offset) const;
+    /// RAM saver: keeps [physical_offset, physical_offset + length) of the backing in an unnamed
+    /// file in directory instead of RAM, so the OS can drop its pages and read them back rather
+    /// than compress them into swap. Every view of the range moves with its data. Call it while
+    /// nothing writes to the range. False where the platform or the file can't.
+    bool MoveToStorage(size_t physical_offset, size_t length, const std::string& directory);
+
+    /// Brings a range moved to storage back into memory, with its data.
+    void MoveToMemory(size_t physical_offset, size_t length);
+
     /// Per backing page of the host's page size: 0 holds nothing, 1 holds data that is out of RAM
-    /// (swapped), 2 is in RAM. Empty where the platform can't tell. Reads the whole backing: for
+    /// (swapped), 2 is in RAM, 3 is in the storage file and out of RAM. Empty where the platform can't tell. Reads the whole backing: for
     /// occasional diagnostics.
     [[nodiscard]] std::vector<u8> BackingPageStates() const;
     /// Pages the kernel hands out (cleared or not).
