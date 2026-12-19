@@ -9,6 +9,7 @@
 #include <atomic>
 #include <memory>
 #include <optional>
+#include <vector>
 #include "common/common_funcs.h"
 #include "common/common_types.h"
 
@@ -62,6 +63,10 @@ public:
     /// it needs RAM. The contents stay; using the pages brings them back.
     void HintCold(size_t physical_offset, size_t length,
                   std::optional<size_t> virtual_offset) const;
+    /// Per backing page of the host's page size: 0 holds nothing, 1 holds data that is out of RAM
+    /// (swapped), 2 is in RAM. Empty where the platform can't tell. Reads the whole backing: for
+    /// occasional diagnostics.
+    [[nodiscard]] std::vector<u8> BackingPageStates() const;
     /// Pages the kernel hands out (cleared or not).
     void MarkUsed(size_t physical_offset, size_t length);
 

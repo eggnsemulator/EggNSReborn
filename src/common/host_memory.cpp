@@ -58,6 +58,7 @@
 #include <mutex>
 #include <random>
 #include <utility>
+#include <vector>
 
 #include "common/alignment.h"
 #include "common/assert.h"
@@ -783,6 +784,41 @@ public:
         virtual_base = nullptr;
     }
 
+#ifdef __linux__
+    std::vector<u8> BackingPageStates() const {
+        if (fd < 0 || backing_base == MAP_FAILED) {
+            return {};
+        }
+        const size_t page = static_cast<size_t>(sysconf(_SC_PAGESIZE));
+        std::vector<u8> states(backing_size / page, 0);
+        std::vector<unsigned char> resident;
+        off_t position = 0;
+        // Data ranges of the memfd cover pages in RAM and pages in swap; mincore tells them apart.
+        while (static_cast<size_t>(position) < backing_size) {
+            const off_t data = lseek(fd, position, SEEK_DATA);
+            if (data < 0) {
+                break;
+            }
+            off_t hole = lseek(fd, data, SEEK_HOLE);
+            if (hole < 0 || static_cast<size_t>(hole) > backing_size) {
+                hole = static_cast<off_t>(backing_size);
+            }
+            const size_t first = static_cast<size_t>(data) / page;
+            const size_t last = (std::min)(states.size(), (static_cast<size_t>(hole) + page - 1) / page);
+            if (last > first) {
+                resident.resize(last - first);
+                const bool known = mincore(backing_base + first * page, (last - first) * page,
+                                           resident.data()) == 0;
+                for (size_t i = first; i < last; ++i) {
+                    states[i] = known && (resident[i - first] & 1) != 0 ? 2 : 1;
+                }
+            }
+            position = hole;
+        }
+        return states;
+    }
+#endif
+
     const size_t backing_size; ///< Size of the backing memory in bytes
     const size_t virtual_size; ///< Size of the virtual address placeholder in bytes
 
@@ -1052,6 +1088,15 @@ void HostMemory::Protect(size_t virtual_offset, size_t length, MemoryPermission 
     const bool execute = True(perm & MemoryPermission::Execute);
     impl->Protect(virtual_offset + virtual_base_offset, length, read, write, execute);
 #endif
+}
+
+std::vector<u8> HostMemory::BackingPageStates() const {
+#if defined(__linux__) && !(defined(__OPENORBIS__) || defined(__managarm__))
+    if (impl) {
+        return impl->BackingPageStates();
+    }
+#endif
+    return {};
 }
 
 void HostMemory::HintCold(size_t physical_offset, size_t length,
