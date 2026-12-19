@@ -518,6 +518,26 @@ private:
         LOG_DEBUG(Service, "nx2:gpu sub 101 start={:#x} last={:#x} [6]={:#x} [7]={:#x}", start,
                     last, b[6], b[7]);
         if (last > start) {
+            // What the game's GPU memory is made of, for a RAM saver that moves pools to storage:
+            // each pool of 1 MiB or more, and running totals by the request's flag words.
+            const u64 size = last - start + 1;
+            auto& total = m_registered_by_flags[(u64{b[6]} << 32) | b[7]];
+            total.first += size;
+            ++total.second;
+            if (size >= (u64{1} << 20)) {
+                LOG_INFO(Service, "nx2:gpu 101 pool [{:#x}, {:#x}] {} MiB, flags {:#x} {:#x}",
+                         start, last, size >> 20, b[6], b[7]);
+            }
+            if (++m_registrations % 64 == 0) {
+                std::string totals;
+                for (const auto& [flags, entry] : m_registered_by_flags) {
+                    totals += fmt::format(" [{:#x} {:#x}: {} pools, {} MiB]", flags >> 32,
+                                          flags & 0xffffffff, entry.second, entry.first >> 20);
+                }
+                LOG_INFO(Service, "nx2:gpu 101 pools so far by flags:{}", totals);
+            }
+        }
+        if (last > start) {
             Nvidia::Devices::Nx2GpuMemoryRegistry::Get().Register(start, last - start + 1);
             // Two-page regions hold queue semaphores: GPU releases go to the second page, waits
             // read the first (see video_core/nx2.h).
@@ -558,6 +578,10 @@ private:
         const u32 handle = cmd_buf[7];
         LOG_DEBUG(Service, "nx2:gpu 211 map [{:#x}, {:#x}] handle={} offset={:#x} slot={}", a, b,
                  handle, c, slot);
+        if (b > a && b - a + 1 >= (u64{1} << 20)) {
+            LOG_INFO(Service, "nx2:gpu 211 map [{:#x}, {:#x}] handle {} offset {:#x}, words {:08x}",
+                     a, b, handle, c, fmt::join(std::span<const u32>{cmd_buf + 10, 7}, " "));
+        }
         if (const auto it = m_memory.find(handle); it != m_memory.end() && b > a) {
             // Also at the memory's own address: an earlier 213 may have unmapped the mapping 101
             // made there.
@@ -582,6 +606,10 @@ private:
         const u32 kind = w[7] & 0xff;
         LOG_DEBUG(Service, "nx2:gpu 212 modify [{:#x}, {:#x}] kind={:#x} fallback={:#x} slot={}",
                   first, last, kind, w[8] & 0xff, w[10]);
+        if (last - first + 1 >= (u64{1} << 20)) {
+            LOG_INFO(Service, "nx2:gpu 212 kind {:#x} on [{:#x}, {:#x}] ({} MiB)", kind, first, last,
+                     (last - first + 1) >> 20);
+        }
         EventFor(w[10])->Signal(system.Kernel());
         TipcReplyWords(ctx, {kind});
     }
@@ -1485,6 +1513,8 @@ private:
     std::array<Kernel::KEvent*, NumIds> m_events{};
     std::map<u32, GpuMemory> m_memory;
     u32 m_next_memory_handle{1};
+    std::map<u64, std::pair<u64, u64>> m_registered_by_flags;
+    u64 m_registrations{};
     std::array<bool, 64> m_devices{}; // gpu 41 graphics device ids (0 unused)
 
     // Every 30 s: the backing of sparse blocks and GPU-only regions is marked cold. The game
