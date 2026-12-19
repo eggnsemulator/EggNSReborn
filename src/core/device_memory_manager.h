@@ -101,6 +101,12 @@ public:
         }
     }
 
+    /// Whether the emulated physical page at this offset (4 KiB pages from the start of physical
+    /// memory) is mapped into the GPU's address space. Unlocked: for diagnostics.
+    bool IsPhysicalPageGpuMapped(size_t page) const {
+        return page < compressed_device_addr.size() && compressed_device_addr[page] != 0;
+    }
+
     /// Whether p points into the emulated physical memory, the only memory with device addresses.
     bool IsPhysicalPointer(const u8* p) const {
         return (GetRawPhysicalAddr(p) >> page_bits) < compressed_device_addr.size();
