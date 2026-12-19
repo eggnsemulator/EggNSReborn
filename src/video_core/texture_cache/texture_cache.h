@@ -724,6 +724,25 @@ void TextureCache<P>::TickFrame() {
         }
         uploaded_ranges.clear();
     }
+    if (const auto now = std::chrono::steady_clock::now();
+        now - last_storage_offer >= std::chrono::seconds{20}) {
+        // RAM saver: texture data uploaded in the last 20 s and not uploaded again in these 20 s is
+        // data the game stopped rewriting; offer it for a move to storage. Data uploaded again and
+        // again (video frames, streamed buffers) stays in memory, so storage isn't rewritten.
+        last_storage_offer = now;
+        std::sort(storage_candidates.begin(), storage_candidates.end());
+        auto current = storage_candidates.begin();
+        for (const auto& [address, size] : previous_storage_candidates) {
+            while (current != storage_candidates.end() && current->first + current->second <= address) {
+                ++current;
+            }
+            if (current == storage_candidates.end() || current->first >= address + size) {
+                device_memory.OfferForStorage(address, size);
+            }
+        }
+        previous_storage_candidates = std::move(storage_candidates);
+        storage_candidates.clear();
+    }
 
     runtime.TickFrame();
     ++frame_tick;
@@ -2459,9 +2478,11 @@ void TextureCache<P>::RefreshContents(Image& image, ImageId image_id) {
             // Non-contiguous: each mapped piece (title 1 maps its own memory into these).
             ForEachSparseSegment(image, [&](GPUVAddr, DAddr address, size_t size) {
                 uploaded_ranges.emplace_back(address, size);
+                storage_candidates.emplace_back(address, size);
             });
         } else {
             uploaded_ranges.emplace_back(image.cpu_addr, image.guest_size_bytes);
+            storage_candidates.emplace_back(image.cpu_addr, image.guest_size_bytes);
         }
     }
 }

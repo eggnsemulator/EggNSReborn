@@ -9,6 +9,7 @@
 #include <atomic>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 #include "common/common_funcs.h"
@@ -64,11 +65,13 @@ public:
     /// it needs RAM. The contents stay; using the pages brings them back.
     void HintCold(size_t physical_offset, size_t length,
                   std::optional<size_t> virtual_offset) const;
-    /// RAM saver: keeps [physical_offset, physical_offset + length) of the backing in an unnamed
-    /// file in directory instead of RAM, so the OS can drop its pages and read them back rather
-    /// than compress them into swap. Every view of the range moves with its data. Call it while
-    /// nothing writes to the range. False where the platform or the file can't.
-    bool MoveToStorage(size_t physical_offset, size_t length, const std::string& directory);
+    /// RAM saver: keeps these (physical offset, length) ranges of the backing in an unnamed file in
+    /// directory instead of RAM, so the OS can drop their pages and read them back rather than
+    /// compress them into swap. Every view of a range moves with its data. Call it while nothing
+    /// writes to the ranges. Returns the bytes moved; 0 where the platform or the file can't.
+    /// Clearing a range takes it back into memory.
+    size_t MoveToStorage(std::span<const std::pair<size_t, size_t>> ranges,
+                         const std::string& directory);
 
     /// Brings a range moved to storage back into memory, with its data.
     void MoveToMemory(size_t physical_offset, size_t length);

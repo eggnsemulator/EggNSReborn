@@ -59,6 +59,14 @@ public:
     /// from a low-priority thread: data the host GPU has its own copy of, e.g. uploaded textures.
     void HintCold(DAddr address, size_t size);
 
+    /// RAM saver: offers the physical memory behind [address, address + size), data the host GPU
+    /// has its own copy of and the guest has stopped rewriting, for a move to storage. The offers
+    /// wait until TakeStorageOffers.
+    void OfferForStorage(DAddr address, size_t size);
+
+    /// The physical (offset, length) ranges offered since the last call.
+    std::vector<std::pair<size_t, size_t>> TakeStorageOffers();
+
     DAddr Allocate(size_t size);
     void AllocateFixed(DAddr start, size_t size);
     void Free(DAddr start, size_t size);
@@ -225,6 +233,8 @@ private:
     const DeviceMemory* device_memory_ptr;
     DeviceInterface* device_inter;
     std::unique_ptr<Common::ThreadWorker> cold_hint_worker;
+    std::mutex storage_offer_mutex;
+    std::vector<std::pair<size_t, size_t>> storage_offers;
 
     struct TrackedEntry {
         VAddr cpu_backing_address;
