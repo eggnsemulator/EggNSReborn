@@ -299,6 +299,37 @@ void DeviceMemoryManager<Traits>::HintCold(DAddr address, size_t size) {
 }
 
 template <typename Traits>
+void DeviceMemoryManager<Traits>::OfferForStorage(DAddr address, size_t size) {
+    constexpr DAddr address_space_end = DAddr{1} << AS_BITS;
+    if (address >= address_space_end) {
+        return;
+    }
+    size = static_cast<size_t>((std::min)(DAddr{size}, address_space_end - address));
+    std::vector<std::pair<size_t, size_t>> runs;
+    const size_t page_end = Common::DivCeil(address + size, Memory::YUZU_PAGESIZE);
+    for (size_t page = address >> Memory::YUZU_PAGEBITS; page < page_end; ++page) {
+        const u32 compressed = tracked_entries[page].compressed_physical_ptr;
+        if (compressed == 0) {
+            continue;
+        }
+        const size_t physical = size_t{compressed - 1} << Memory::YUZU_PAGEBITS;
+        if (!runs.empty() && runs.back().first + runs.back().second == physical) {
+            runs.back().second += Memory::YUZU_PAGESIZE;
+        } else {
+            runs.emplace_back(physical, Memory::YUZU_PAGESIZE);
+        }
+    }
+    std::scoped_lock lk{storage_offer_mutex};
+    storage_offers.insert(storage_offers.end(), runs.begin(), runs.end());
+}
+
+template <typename Traits>
+std::vector<std::pair<size_t, size_t>> DeviceMemoryManager<Traits>::TakeStorageOffers() {
+    std::scoped_lock lk{storage_offer_mutex};
+    return std::exchange(storage_offers, {});
+}
+
+template <typename Traits>
 void DeviceMemoryManager<Traits>::BindInterface(DeviceInterface* device_inter_) {
     device_inter = device_inter_;
 }

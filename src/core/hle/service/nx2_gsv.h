@@ -25,6 +25,8 @@
 #include <mutex>
 #include <utility>
 #include <vector>
+
+#include <boost/icl/interval_set.hpp>
 #if defined(__linux__) || defined(__ANDROID__)
 #include <unistd.h>
 #endif
@@ -33,7 +35,10 @@
 #include "common/div_ceil.h"
 #include "common/dkb_frame_trace.h"
 #include "common/game_presets.h"
+#include "common/fs/fs.h"
+#include "common/fs/path_util.h"
 #include "common/memory_breakdown.h"
+#include "common/memory_detect.h"
 #include "common/settings.h"
 #include "common/thread.h"
 #include "core/core.h"
@@ -1556,6 +1561,86 @@ private:
             }
         }
     }};
+
+    // RAM saver: texture data the GPU has its own copy of and the game stopped rewriting (offered
+    // by the texture cache) moves to a file in storage while the phone is short of RAM, so Android
+    // can drop it and read it back instead of compressing it into swap, which slowed Ocarina of
+    // Time on 12 GB phones to a black screen. The game is paused for each 64 MiB moved, so it
+    // can't write to memory that is changing hands.
+    void RunRamSaver(std::stop_token stop) {
+        auto& gpu_memory = system.Host1x().MemoryManager();
+        auto& backing = system.DeviceMemory().buffer;
+        const std::string directory = Common::FS::GetEdenPathString(Common::FS::EdenPath::CacheDir);
+        Common::FS::CreateDirs(directory);
+        boost::icl::interval_set<size_t> pending;
+        u64 moved_total = 0;
+        while (!stop.stop_requested()) {
+            for (int i = 0; i < 2 && !stop.stop_requested(); ++i) {
+                std::this_thread::sleep_for(std::chrono::seconds{1});
+            }
+            for (const auto& [offset, length] : gpu_memory.TakeStorageOffers()) {
+                pending += boost::icl::interval<size_t>::right_open(offset, offset + length);
+            }
+            if (pending.empty() || stop.stop_requested()) {
+                continue;
+            }
+            const u64 total = Common::GetMemInfo().TotalPhysicalMemory;
+            const u64 available = Common::GetAvailablePhysicalMemory();
+            const u64 reserve =
+                (std::max)(total <= (u64{12} << 30) ? total / 12 : total / 32, u64{512} << 20);
+            if (total == 0 || available == 0 || available >= reserve * 2) {
+                continue;
+            }
+            std::vector<std::pair<size_t, size_t>> chunk;
+            size_t chunk_bytes = 0;
+            u64 moved = 0;
+            u64 paused_us = 0;
+            const auto move_chunk = [&] {
+                const auto begin = std::chrono::steady_clock::now();
+                {
+                    auto lock = system.StallApplication();
+                    moved += backing.MoveToStorage(chunk, directory);
+                    system.UnstallApplication();
+                }
+                paused_us += static_cast<u64>(std::chrono::duration_cast<std::chrono::microseconds>(
+                                                  std::chrono::steady_clock::now() - begin)
+                                                  .count());
+                chunk.clear();
+                chunk_bytes = 0;
+            };
+            for (const auto& range : pending) {
+                for (size_t first = range.lower(); first < range.upper();) {
+                    const size_t length =
+                        (std::min)(range.upper() - first, (size_t{64} << 20) - chunk_bytes);
+                    chunk.emplace_back(first, length);
+                    chunk_bytes += length;
+                    first += length;
+                    if (chunk_bytes >= (size_t{64} << 20)) {
+                        move_chunk();
+                        if (stop.stop_requested()) {
+                            return;
+                        }
+                    }
+                }
+            }
+            if (!chunk.empty()) {
+                move_chunk();
+            }
+            pending.clear();
+            moved_total += moved;
+            if (moved != 0) {
+                LOG_INFO(Service,
+                         "nx2:gpu RAM saver: moved {} MiB of texture data to storage ({} MiB in all), "
+                         "the game paused {} ms in all; the phone had {} MiB available",
+                         moved >> 20, moved_total >> 20, paused_us / 1000, available >> 20);
+            }
+        }
+    }
+    std::jthread m_ram_saver_thread{[this](std::stop_token stop) {
+        Common::SetCurrentThreadName("nx2:RamSaver");
+        Common::SetCurrentThreadPriority(Common::ThreadPriority::Low);
+        RunRamSaver(stop);
+    }};
 };
 
 inline bool Nx2VideoTraceEnabled() {
@@ -2070,7 +2155,7 @@ private:
         const auto& gpu_memory = system.Host1x().MemoryManager();
         const size_t host_page = static_cast<size_t>(sysconf(_SC_PAGESIZE));
         const size_t small_pages = (std::max)(host_page / 4096, size_t{1});
-        std::array<std::array<u64, 3>, 2> pages{}; // [gpu mapped][state]
+        std::array<std::array<u64, 4>, 2> pages{}; // [gpu mapped][state]
         for (size_t page = 0; page < states.size(); ++page) {
             if (states[page] == 0) {
                 continue;
@@ -2083,9 +2168,10 @@ private:
         }
         const auto mib = [host_page](u64 count) { return count * host_page >> 20; };
         LOG_INFO(Service,
-                 "nx2:vi2 console RAM: GPU pools {} MiB in RAM, {} MiB swapped; CPU only {} MiB "
-                 "in RAM, {} MiB swapped",
-                 mib(pages[1][2]), mib(pages[1][1]), mib(pages[0][2]), mib(pages[0][1]));
+                 "nx2:vi2 console RAM: GPU pools {} MiB in RAM, {} MiB swapped, {} MiB in storage "
+                 "only; CPU only {} MiB in RAM, {} MiB swapped, {} MiB in storage only",
+                 mib(pages[1][2]), mib(pages[1][1]), mib(pages[1][3]), mib(pages[0][2]),
+                 mib(pages[0][1]), mib(pages[0][3]));
     }
 
     // Resident memory of this process and memory the phone still has available, in MiB, or -1

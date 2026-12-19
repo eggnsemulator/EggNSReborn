@@ -764,6 +764,9 @@ private:
     std::vector<std::unique_ptr<AsyncDecodeContext>> async_decodes;
     /// Guest memory images were uploaded from since the last cold hint (device address, size).
     std::vector<std::pair<DAddr, u64>> uploaded_ranges;
+    std::vector<std::pair<DAddr, u64>> storage_candidates;          ///< RAM saver, this window
+    std::vector<std::pair<DAddr, u64>> previous_storage_candidates; ///< RAM saver, last window
+    std::chrono::steady_clock::time_point last_storage_offer{};
 
     std::deque<PendingUnswizzle> unswizzle_queue;
     u8 current_unswizzle_frame{};
