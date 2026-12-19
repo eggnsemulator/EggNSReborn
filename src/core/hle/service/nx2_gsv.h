@@ -2001,6 +2001,7 @@ private:
                          rss_mib, available_mib);
                 // Every 30 s, where that memory is, on a thread of its own (smaps takes tens of ms).
                 if (++m_memory_logs % 3 == 1 && !m_breakdown_running->exchange(true)) {
+                    LogConsoleRamSplit();
                     std::thread([running = m_breakdown_running] {
                         const std::string breakdown = Common::DescribeProcessMemory();
                         if (!breakdown.empty()) {
@@ -2026,6 +2027,35 @@ private:
         constexpr u64 AvailableSlots = 0x7fff;
         TipcReplyWords(ctx, {static_cast<u32>(AvailableSlots),
                              static_cast<u32>(AvailableSlots >> 32), 0, 0, 0, 0});
+    }
+
+    // The console's RAM split into pages the game has mapped for its GPU (texture, shader and
+    // buffer pools) and pages only its CPU uses, each in RAM or swapped out. Tells how much a
+    // storage-backed RAM saver for GPU pools could free. A few tens of ms every 30 s.
+    void LogConsoleRamSplit() {
+        const auto states = system.DeviceMemory().buffer.BackingPageStates();
+        if (states.empty()) {
+            return;
+        }
+        const auto& gpu_memory = system.Host1x().MemoryManager();
+        const size_t host_page = static_cast<size_t>(sysconf(_SC_PAGESIZE));
+        const size_t small_pages = (std::max)(host_page / 4096, size_t{1});
+        std::array<std::array<u64, 3>, 2> pages{}; // [gpu mapped][state]
+        for (size_t page = 0; page < states.size(); ++page) {
+            if (states[page] == 0) {
+                continue;
+            }
+            bool mapped = false;
+            for (size_t i = 0; i < small_pages && !mapped; ++i) {
+                mapped = gpu_memory.IsPhysicalPageGpuMapped(page * small_pages + i);
+            }
+            ++pages[mapped ? 1 : 0][states[page]];
+        }
+        const auto mib = [host_page](u64 count) { return count * host_page >> 20; };
+        LOG_INFO(Service,
+                 "nx2:vi2 console RAM: GPU pools {} MiB in RAM, {} MiB swapped; CPU only {} MiB "
+                 "in RAM, {} MiB swapped",
+                 mib(pages[1][2]), mib(pages[1][1]), mib(pages[0][2]), mib(pages[0][1]));
     }
 
     // Resident memory of this process and memory the phone still has available, in MiB, or -1
