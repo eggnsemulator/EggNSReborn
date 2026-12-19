@@ -1578,6 +1578,7 @@ private:
         LOG_INFO(Service, "nx2:gpu RAM saver: storage file in {}", directory);
         boost::icl::interval_set<size_t> pending;
         u64 moved_total = 0;
+        u64 scans = 0;
         while (!stop.stop_requested()) {
             for (int i = 0; i < 2 && !stop.stop_requested(); ++i) {
                 std::this_thread::sleep_for(std::chrono::seconds{1});
@@ -1585,14 +1586,38 @@ private:
             for (const auto& [offset, length] : gpu_memory.TakeStorageOffers()) {
                 pending += boost::icl::interval<size_t>::right_open(offset, offset + length);
             }
-            if (pending.empty() || stop.stop_requested()) {
-                continue;
+            if (stop.stop_requested()) {
+                return;
             }
             const u64 total = Common::GetMemInfo().TotalPhysicalMemory;
             const u64 available = Common::GetAvailablePhysicalMemory();
             const u64 reserve =
                 (std::max)(total <= (u64{12} << 30) ? total / 12 : total / 32, u64{512} << 20);
             if (total == 0 || available == 0 || available >= reserve * 2) {
+                continue;
+            }
+            // Pages of the game's GPU pools that Android already swapped out are data nobody
+            // touched for a while: in Ocarina of Time most of the 2 GiB of pools never reached the
+            // texture cache, so only these show it. Every 10 s while RAM is short.
+            if (++scans % 5 == 1) {
+                const auto states = backing.BackingPageStates();
+                const size_t host_page = static_cast<size_t>(sysconf(_SC_PAGESIZE));
+                const size_t small_pages = (std::max)(host_page / 4096, size_t{1});
+                for (size_t page = 0; page < states.size(); ++page) {
+                    if (states[page] != 1) {
+                        continue;
+                    }
+                    bool mapped = false;
+                    for (size_t i = 0; i < small_pages && !mapped; ++i) {
+                        mapped = gpu_memory.IsPhysicalPageGpuMapped(page * small_pages + i);
+                    }
+                    if (mapped) {
+                        pending += boost::icl::interval<size_t>::right_open(page * host_page,
+                                                                            (page + 1) * host_page);
+                    }
+                }
+            }
+            if (pending.empty()) {
                 continue;
             }
             std::vector<std::pair<size_t, size_t>> chunk;
@@ -1612,12 +1637,18 @@ private:
                 chunk.clear();
                 chunk_bytes = 0;
             };
+            // At most 256 MiB per 2 s, so the pauses stay short and spread out.
+            boost::icl::interval_set<size_t> taken;
+            size_t taken_bytes = 0;
             for (const auto& range : pending) {
-                for (size_t first = range.lower(); first < range.upper();) {
+                for (size_t first = range.lower();
+                     first < range.upper() && taken_bytes < (size_t{256} << 20);) {
                     const size_t length =
                         (std::min)(range.upper() - first, (size_t{64} << 20) - chunk_bytes);
                     chunk.emplace_back(first, length);
+                    taken += boost::icl::interval<size_t>::right_open(first, first + length);
                     chunk_bytes += length;
+                    taken_bytes += length;
                     first += length;
                     if (chunk_bytes >= (size_t{64} << 20)) {
                         move_chunk();
@@ -1626,16 +1657,19 @@ private:
                         }
                     }
                 }
+                if (taken_bytes >= (size_t{256} << 20)) {
+                    break;
+                }
             }
             if (!chunk.empty()) {
                 move_chunk();
             }
-            pending.clear();
+            pending -= taken;
             moved_total += moved;
             if (moved != 0) {
                 LOG_INFO(Service,
-                         "nx2:gpu RAM saver: moved {} MiB of texture data to storage ({} MiB in all), "
-                         "the game paused {} ms in all; the phone had {} MiB available",
+                         "nx2:gpu RAM saver: moved {} MiB of GPU pool data to storage ({} MiB in "
+                         "all), the game paused {} ms in all; the phone had {} MiB available",
                          moved >> 20, moved_total >> 20, paused_us / 1000, available >> 20);
             }
         }
