@@ -47,6 +47,7 @@ extern "C" {
 #include "common/dynamic_library.h"
 #include "common/fs/fs_util.h"
 #include "common/fs/path_util.h"
+#include "common/host_memory.h"
 #include "common/logging.h"
 #include "common/scm_rev.h"
 #include "common/scope_exit.h"
@@ -853,6 +854,8 @@ void JNICALL Java_org_yuzu_yuzu_1emu_NativeLibrary_initializeGpuDriver(JNIEnv* e
         }
         if (const auto slash = files_dir.rfind('/'); slash != std::string::npos) {
             EggNS::InstallNativeCrashRecorder(files_dir.substr(0, slash) + "/last_native_crash.txt");
+            // RAM saver's file goes to internal storage too: Android/data can't hold one.
+            Common::HostMemory::SetStorageDirectory(files_dir.substr(0, slash));
         }
     }
 
