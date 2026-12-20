@@ -28,6 +28,37 @@ object CrashReporter {
     private const val NATIVE_FILE_NAME = "last_native_crash.txt"
     private const val PREFS = "eggns_crash_reporter"
     private const val LAST_EXIT_KEY = "last_exit_timestamp"
+    private const val SESSION_FILE_NAME = "emulation_session"
+
+    /** Notes that a game is running in this process; [markSessionEnded] removes the note. */
+    fun markSessionStarted(context: Context) {
+        try {
+            File(context.filesDir, SESSION_FILE_NAME).writeText(android.os.Process.myPid().toString())
+        } catch (_: Exception) {
+        }
+    }
+
+    fun markSessionEnded(context: Context) {
+        File(context.filesDir, SESSION_FILE_NAME).delete()
+    }
+
+    /**
+     * True when the last game's session note is from another process: that process ended while
+     * the game ran, though it may have looked like only the game stopped (Android can reopen the
+     * app where it was).
+     */
+    private fun sessionEndedAbnormally(context: Context): Boolean {
+        val file = File(context.filesDir, SESSION_FILE_NAME)
+        if (!file.exists()) {
+            return false
+        }
+        val pid = file.readText().trim().toIntOrNull()
+        if (pid == android.os.Process.myPid()) {
+            return false
+        }
+        file.delete()
+        return true
+    }
 
     fun install(context: Context) {
         val file = File(context.filesDir, FILE_NAME)
@@ -54,7 +85,14 @@ object CrashReporter {
         val files = listOf(FILE_NAME, NATIVE_FILE_NAME)
             .map { File(activity.filesDir, it) }
             .filter { it.exists() }
-        val exitReport = readExitReasons(activity)
+        val abnormal = sessionEndedAbnormally(activity)
+        var exitReport = readExitReasons(activity, includeAll = abnormal)
+        if (abnormal && exitReport.isEmpty()) {
+            exitReport = "The last game stopped without shutting down, and Android kept no " +
+                "reason for it."
+        } else if (abnormal) {
+            exitReport = "The last game stopped without shutting down.\n" + exitReport
+        }
         if (files.isEmpty() && exitReport.isEmpty()) {
             return
         }
@@ -83,7 +121,7 @@ object CrashReporter {
      * Returns why Android ended the app since the last launch, if it was not the user or the app
      * itself. Only exits newer than the last one reported are returned, so each is shown once.
      */
-    private fun readExitReasons(context: Context): String {
+    private fun readExitReasons(context: Context, includeAll: Boolean = false): String {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
             return ""
         }
@@ -97,11 +135,11 @@ object CrashReporter {
             // would be taken for an old exit and never shown.
             val mark = if (lastSeen == 0L) maxOf(newest, System.currentTimeMillis()) else newest
             prefs.edit().putLong(LAST_EXIT_KEY, maxOf(mark, lastSeen)).apply()
-            if (lastSeen == 0L) {
+            if (lastSeen == 0L && !includeAll) {
                 // First launch with this reporter: older exits may be from long ago.
                 return ""
             }
-            exits.filter { it.timestamp > lastSeen && isUnexpected(it.reason) }
+            exits.filter { it.timestamp > lastSeen && (includeAll || isUnexpected(it.reason)) }
                 .sortedBy { it.timestamp }
                 .joinToString("\n\n") { describeExit(it) }
                 .let {
