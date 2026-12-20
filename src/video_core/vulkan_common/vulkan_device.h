@@ -486,6 +486,15 @@ FN_MAX_LIMIT_LIST
         return !has_broken_descriptor_aliasing;
     }
 
+    /// Storage buffers bound as descriptor arrays (Shader::StorageBuffersAsArray), on Adreno
+    /// drivers, where the branch per buffer in global memory accesses costs the most.
+    bool UsesStorageBufferArrays() const {
+        const VkDriverIdKHR id = GetDriverID();
+        return (id == VK_DRIVER_ID_QUALCOMM_PROPRIETARY || id == VK_DRIVER_ID_MESA_TURNIP) &&
+               features.features.shaderStorageBufferArrayDynamicIndexing &&
+               features.descriptor_indexing.shaderStorageBufferArrayNonUniformIndexing;
+    }
+
     bool IsSampledImageArrayNonUniformIndexingSupported() const {
         return features.descriptor_indexing.shaderSampledImageArrayNonUniformIndexing;
     }

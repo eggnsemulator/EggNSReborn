@@ -450,6 +450,10 @@ public:
     bool uses_nonuniform_storage_image{};
     bool uses_nonuniform_uniform_texel_buffer{};
     bool uses_nonuniform_storage_texel_buffer{};
+    bool uses_nonuniform_storage_buffer{};
+    /// The storage buffers are one descriptor array (Shader::StorageBuffersAsArray): each
+    /// ssbos[] entry is the array, indexed by the buffer's position.
+    bool ssbo_array{};
 
 private:
     /// Sirit deduplicates constants, but by hashing a freshly allocated copy of their words on
@@ -476,6 +480,12 @@ private:
     void DefineConstantBuffers(const Info& info, u32& binding);
     void DefineConstantBufferIndirectFunctions(const Info& info);
     void DefineStorageBuffers(const Info& info, u32& binding);
+
+public:
+    /// Pointer to an element of storage buffer `buffer` (its position in the descriptors).
+    Id StorageElement(Id element_pointer, Id ssbo, u32 buffer, Id element_index);
+
+private:
     void DefineTextureBuffers(const Info& info, u32& binding);
     void DefineImageBuffers(const Info& info, u32& binding);
     void DefineTextures(const Info& info, u32& binding, u32& scaling_index);

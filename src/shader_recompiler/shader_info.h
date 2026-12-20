@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <optional>
 #include <span>
@@ -403,6 +404,20 @@ u32 NumDescriptors(const Descriptors& descriptors) {
         num += desc.count;
     }
     return num;
+}
+
+/// Whether a stage's storage buffers are bound as one descriptor array, on hosts that support it
+/// (Profile::support_storage_buffer_array): a read-only stage that routes native global pointers
+/// to its buffers then reads the buffer it found through one indexed access instead of a branch
+/// per buffer, which Adreno compilers spill around at every access.
+[[nodiscard]] inline bool StorageBuffersAsArray(const Info& info) {
+    if (!info.native_global_bounds || info.stores_global_memory ||
+        info.requires_coherent_global_memory || info.storage_buffers_descriptors.size() < 2) {
+        return false;
+    }
+    return std::ranges::all_of(info.storage_buffers_descriptors, [](const auto& desc) {
+        return desc.count == 1 && !desc.is_written;
+    });
 }
 
 

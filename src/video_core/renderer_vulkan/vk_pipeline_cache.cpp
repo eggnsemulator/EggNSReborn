@@ -586,6 +586,7 @@ PipelineCache::PipelineCache(Tegra::MaxwellDeviceMemoryManager& device_memory_,
         // global addresses against many storage buffers in every access (see the profile flag).
         .compact_global_memory = driver_id == VK_DRIVER_ID_QUALCOMM_PROPRIETARY ||
                                  driver_id == VK_DRIVER_ID_MESA_TURNIP,
+        .support_storage_buffer_array = device.UsesStorageBufferArrays(),
         .support_vertex_instance_id = false,
         .support_float_controls = device.IsKhrShaderFloatControlsSupported(),
         .support_separate_denorm_behavior =

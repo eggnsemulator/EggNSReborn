@@ -320,6 +320,24 @@ void DefineSsbos(EmitContext& ctx, StorageTypeDefinition& type_def,
     const Id struct_pointer{ctx.TypePointer(spv::StorageClass::StorageBuffer, struct_type)};
     type_def.array = struct_pointer;
     type_def.element = ctx.TypePointer(spv::StorageClass::StorageBuffer, type);
+    if (ctx.ssbo_array) {
+        const u32 count{NumDescriptors(info.storage_buffers_descriptors)};
+        const Id array_pointer{ctx.TypePointer(spv::StorageClass::StorageBuffer,
+                                               ctx.TypeArray(struct_type, ctx.Const(count)))};
+        const Id id{ctx.AddGlobalVariable(array_pointer, spv::StorageClass::StorageBuffer)};
+        ctx.Decorate(id, spv::Decoration::Binding, binding);
+        ctx.Decorate(id, spv::Decoration::DescriptorSet, 0U);
+        ctx.Decorate(id, spv::Decoration::NonWritable);
+        ctx.Decorate(id, spv::Decoration::Restrict);
+        ctx.Name(id, "ssbos");
+        if (ctx.profile.supported_spirv >= 0x00010400) {
+            ctx.interfaces.push_back(id);
+        }
+        for (u32 i = 0; i < count; ++i) {
+            ctx.ssbos[i].*member_type = id;
+        }
+        return;
+    }
 
     // A shader that writes no buffer memory at all gets its storage buffers marked read-only
     // and unaliased, so the driver may merge and move their loads. Ocarina of Time's vertex shader
@@ -1016,7 +1034,8 @@ void EmitContext::DefineGlobalMemoryFunctions(const IR::Program& program) {
             const Id word_index{OpShiftRightLogical(U32[1], byte, Const(2U))};
             const Id storage{ssbos[holder_index].U32};
             const auto load_word{[&](Id word) {
-                return OpLoad(U32[1], OpAccessChain(storage_types.U32.element, storage, zero, word));
+                return OpLoad(U32[1], StorageElement(storage_types.U32.element, storage,
+                                                     static_cast<u32>(holder_index), word));
             }};
             const Id pointer_words{OpCompositeConstruct(
                 U32[2], load_word(word_index), load_word(OpIAdd(U32[1], word_index, Const(1U))))};
@@ -1100,6 +1119,41 @@ void EmitContext::DefineGlobalMemoryFunctions(const IR::Program& program) {
             OpUConvert(U32[1], OpLoad(U64, best_distance_var))));
         OpFunctionEnd();
     }
+    const auto ssbo_struct_pointer{[&](DefPtr member) {
+        if (member == &StorageDefinitions::U32x2) {
+            return storage_types.U32x2.array;
+        }
+        if (member == &StorageDefinitions::U32x4) {
+            return storage_types.U32x4.array;
+        }
+        return storage_types.U32.array;
+    }};
+    const auto non_uniform{[&](Id id) {
+        Decorate(id, spv::Decoration::NonUniform);
+        non_uniform_ids.insert(id.value);
+        uses_nonuniform_storage_buffer = true;
+        return id;
+    }};
+    // The buffer for an address (~0 when none) and the byte offset into it: the one whose base
+    // is the closest at or below the address.
+    const auto resolve_buffer{[&](Id addr) -> std::pair<Id, Id> {
+        if (compact) {
+            const Id resolved{OpFunctionCall(U32[2], resolve_func, addr)};
+            return {OpCompositeExtract(U32[1], resolved, 0),
+                    OpCompositeExtract(U32[1], resolved, 1)};
+        }
+        Id best_distance{Constant(U64, ~u64{0})};
+        Id found{Const(~0U)};
+        for (size_t index = 0; index < num_buffers; ++index) {
+            const Id base{base_address(index)};
+            const Id distance{OpISub(U64, addr, base)};
+            const Id better{OpLogicalAnd(U1, OpUGreaterThanEqual(U1, addr, base),
+                                         OpULessThan(U1, distance, best_distance))};
+            best_distance = OpSelect(U64, better, distance, best_distance);
+            found = OpSelect(U32[1], better, Const(static_cast<u32>(index)), found);
+        }
+        return {found, OpUConvert(U32[1], best_distance)};
+    }};
     const auto define_body{[&](DefPtr ssbo_member, Id addr, Id element_pointer, u32 shift,
                                auto&& callback) {
         AddLabel();
@@ -1119,6 +1173,24 @@ void EmitContext::DefineGlobalMemoryFunctions(const IR::Program& program) {
         const auto offset_from{[&](Id ssbo_addr) {
             return [&, ssbo_addr] { return OpUConvert(U32[1], OpISub(U64, addr, ssbo_addr)); };
         }};
+        if (ssbo_array) {
+            // Stores (never made in such a stage): one access at the buffer found.
+            const auto [found, offset] = resolve_buffer(addr);
+            const Id hit{OpULessThan(U1, found, Const(static_cast<u32>(num_buffers)))};
+            const Id then_label{OpLabel()};
+            const Id else_label{OpLabel()};
+            OpSelectionMerge(else_label, spv::SelectionControlMask::MaskNone);
+            OpBranchConditional(hit, then_label, else_label);
+            AddLabel(then_label);
+            const Id struct_pointer{ssbo_struct_pointer(ssbo_member)};
+            const Id ssbo_id{non_uniform(OpAccessChain(struct_pointer, ssbos[0].*ssbo_member, found))};
+            const Id ssbo_index{OpShiftRightLogical(U32[1], offset, Const(shift))};
+            const Id ssbo_pointer{
+                non_uniform(OpAccessChain(element_pointer, ssbo_id, zero, ssbo_index))};
+            callback(ssbo_pointer, ssbo_id, ssbo_index);
+            AddLabel(else_label);
+            return;
+        }
         if (compact) {
             const Id resolved{OpFunctionCall(U32[2], resolve_func, addr)};
             const Id found{OpCompositeExtract(U32[1], resolved, 0)};
@@ -1177,6 +1249,45 @@ void EmitContext::DefineGlobalMemoryFunctions(const IR::Program& program) {
                 words[i] = OpFunctionCall(U32[1], load_global_func_u32, word_address);
             }
             OpReturnValue(OpCompositeConstruct(type, std::span{words}.first(count)));
+            OpFunctionEnd();
+            return func_id;
+        }
+        if (ssbo_array) {
+            // No branch: the buffer found (or the first, at offset 0, for an address in none) is
+            // read and the result dropped when there was none. Adreno compilers spilled around
+            // the branch per buffer at every access (Ocarina of Time's bf5b5d00c996b5c4: 29,508
+            // instructions and 4,822 spill and memory instructions on Turnip; 11,422 and 202).
+            AddLabel();
+            const auto [found, offset] = resolve_buffer(addr);
+            const Id hit{OpULessThan(U1, found, Const(static_cast<u32>(num_buffers)))};
+            const Id buffer{OpSelect(U32[1], hit, found, zero)};
+            const Id byte{OpSelect(U32[1], hit, offset, zero)};
+            const u32 components{shift > 2 ? 1U << (shift - 2) : 1U};
+            Id value;
+            if (shift > 2 && profile.min_ssbo_alignment < (1U << shift)) {
+                const Id ssbo{non_uniform(
+                    OpAccessChain(storage_types.U32.array, ssbos[0].U32, buffer))};
+                const Id first{OpShiftRightLogical(U32[1], byte, Const(2U))};
+                std::array<Id, 4> words;
+                for (u32 i = 0; i < components; ++i) {
+                    const Id index{i == 0 ? first : OpIAdd(U32[1], first, Const(i))};
+                    words[i] = OpLoad(U32[1], non_uniform(OpAccessChain(
+                                                  storage_types.U32.element, ssbo, zero, index)));
+                }
+                value = OpCompositeConstruct(type, std::span{words}.first(components));
+            } else {
+                const Id ssbo{non_uniform(OpAccessChain(ssbo_struct_pointer(ssbo_member),
+                                                        ssbos[0].*ssbo_member, buffer))};
+                const Id index{OpShiftRightLogical(U32[1], byte, Const(shift))};
+                value = OpLoad(type, non_uniform(OpAccessChain(element_pointer, ssbo, zero, index)));
+            }
+            Id condition{hit};
+            if (components > 1) {
+                const std::array<Id, 4> hits{hit, hit, hit, hit};
+                condition = OpCompositeConstruct(TypeVector(U1, components),
+                                                 std::span{hits}.first(components));
+            }
+            OpReturnValue(OpSelect(type, condition, value, ConstantNull(type)));
             OpFunctionEnd();
             return func_id;
         }
@@ -1571,12 +1682,20 @@ void EmitContext::DefineConstantBufferIndirectFunctions(const Info& info) {
     }
 }
 
+Id EmitContext::StorageElement(Id element_pointer, Id ssbo, u32 buffer, Id element_index) {
+    if (ssbo_array) {
+        return OpAccessChain(element_pointer, ssbo, Const(buffer), u32_zero_value, element_index);
+    }
+    return OpAccessChain(element_pointer, ssbo, u32_zero_value, element_index);
+}
+
 void EmitContext::DefineStorageBuffers(const Info& info, u32& binding) {
     if (info.storage_buffers_descriptors.empty()) {
         return;
     }
     AddExtension("SPV_KHR_storage_buffer_storage_class");
 
+    ssbo_array = profile.support_storage_buffer_array && StorageBuffersAsArray(info);
     IR::Type used_types{profile.support_descriptor_aliasing ? info.used_storage_buffer_types
                                                             : IR::Type::U32};
     used_types |= IR::Type::U32;

@@ -27,6 +27,8 @@ struct Profile {
     /// of unrolled tests against every storage buffer in each access function. Much smaller code
     /// for shaders with many buffers, for drivers whose compiler fails on the unrolled form.
     bool compact_global_memory{};
+    /// Storage buffers of read-only stages bound as one descriptor array (StorageBuffersAsArray).
+    bool support_storage_buffer_array{};
     bool support_vertex_instance_id{};
     bool support_float_controls{};
     bool support_separate_denorm_behavior{};
