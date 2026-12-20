@@ -38,6 +38,10 @@ std::string Trim(const std::string& s) {
 }
 
 __attribute__((constructor(101))) void LoadEnvFile() {
+    // TEST BUILD ONLY (wip/measure): texture cache growth and pooled staging buffers in the
+    // log, for the memory reports. Remove before merging.
+    setenv("EDEN_NX2_GPU_PROFILE", "1", 0);
+
     const std::string package = PackageName();
     if (package.empty()) {
         return;
