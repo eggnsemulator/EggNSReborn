@@ -41,6 +41,8 @@ __attribute__((constructor(101))) void LoadEnvFile() {
     // TEST BUILD ONLY (wip/ram): texture cache growth and pooled staging buffers in the log,
     // for the memory reports. Remove before merging.
     setenv("EDEN_NX2_GPU_PROFILE", "1", 0);
+    // TEST BUILD ONLY: host GPU time of one frame in every 600, by shader. Remove before merging.
+    setenv("EDEN_DKB_FRAME_TRACE", "1", 0);
 
     const std::string package = PackageName();
     if (package.empty()) {
