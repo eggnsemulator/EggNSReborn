@@ -771,6 +771,15 @@ public:
         return moved;
     }
 
+    std::vector<std::pair<size_t, size_t>> StoredRanges() const {
+        std::scoped_lock lk{storage_mutex};
+        std::vector<std::pair<size_t, size_t>> ranges;
+        for (const auto& range : storage_ranges) {
+            ranges.emplace_back(range.lower(), range.upper() - range.lower());
+        }
+        return ranges;
+    }
+
     /// Takes [offset, offset + length) out of the storage file without its data, which is being
     /// cleared: memory freed and handed out again must not write to storage.
     void ReleaseStorage(size_t offset, size_t length) {
@@ -1404,6 +1413,15 @@ void HostMemory::Protect(size_t virtual_offset, size_t length, MemoryPermission 
     const bool execute = True(perm & MemoryPermission::Execute);
     impl->Protect(virtual_offset + virtual_base_offset, length, read, write, execute);
 #endif
+}
+
+std::vector<std::pair<size_t, size_t>> HostMemory::StoredRanges() const {
+#if defined(__linux__) && !(defined(__OPENORBIS__) || defined(__managarm__))
+    if (impl) {
+        return impl->StoredRanges();
+    }
+#endif
+    return {};
 }
 
 namespace {
