@@ -533,6 +533,9 @@ private:
                 LOG_INFO(Service, "nx2:gpu 101 pool [{:#x}, {:#x}] {} MiB, flags {:#x} {:#x}",
                          start, last, size >> 20, b[6], b[7]);
             }
+            if (size >= (u64{16} << 20)) {
+                MovePoolToStorage(start, size);
+            }
             if (++m_registrations % 64 == 0) {
                 std::string totals;
                 for (const auto& [flags, entry] : m_registered_by_flags) {
@@ -1562,6 +1565,58 @@ private:
         }
     }};
 
+    // RAM saver, at the source: on phones with 12 GB or less, a GPU pool of 16 MiB or more goes
+    // to storage as the game creates it, while it is still (nearly) empty and its creator waits on
+    // this call. Moving Ocarina of Time's pools once they were full meant copying gigabytes out of
+    // swap with the game paused for seconds. Large pools hold textures, models and shader code;
+    // small ones hold per-frame data, which stays in memory so storage isn't rewritten each frame.
+    void MovePoolToStorage(u64 start, u64 size) {
+        if (!m_pools_to_storage) {
+            return;
+        }
+        auto& memory = system.ApplicationMemory();
+        auto& backing = system.DeviceMemory().buffer;
+        const u8* const base = backing.BackingBasePointer();
+        std::vector<std::pair<size_t, size_t>> runs;
+        for (u64 address = start; address < start + size; address += 4096) {
+            const u8* const pointer = memory.GetPointerSilent(address);
+            if (pointer == nullptr || pointer < base) {
+                continue;
+            }
+            const size_t physical = static_cast<size_t>(pointer - base);
+            if (!runs.empty() && runs.back().first + runs.back().second == physical) {
+                runs.back().second += 4096;
+            } else {
+                runs.emplace_back(physical, 4096);
+            }
+        }
+        if (m_storage_directory.empty()) {
+            m_storage_directory = Common::HostMemory::StorageDirectory();
+            if (m_storage_directory.empty()) {
+                m_storage_directory =
+                    Common::FS::GetEdenPathString(Common::FS::EdenPath::CacheDir);
+                Common::FS::CreateDirs(m_storage_directory);
+            }
+        }
+        const auto begin = std::chrono::steady_clock::now();
+        const size_t moved = backing.MoveToStorage(runs, m_storage_directory);
+        m_pool_bytes_stored += moved;
+        LOG_INFO(Service,
+                 "nx2:gpu RAM saver: GPU pool [{:#x}, +{} MiB] created in storage ({} MiB moved in "
+                 "{} ms, {} MiB of pools in storage in all)",
+                 start, size >> 20, moved >> 20,
+                 std::chrono::duration_cast<std::chrono::milliseconds>(
+                     std::chrono::steady_clock::now() - begin)
+                     .count(),
+                 m_pool_bytes_stored >> 20);
+    }
+    const bool m_pools_to_storage = [] {
+        const u64 total = Common::GetMemInfo().TotalPhysicalMemory;
+        return total != 0 && total <= (u64{12} << 30);
+    }();
+    std::string m_storage_directory;
+    u64 m_pool_bytes_stored{};
+
     // RAM saver: texture data the GPU has its own copy of and the game stopped rewriting (offered
     // by the texture cache) moves to a file in storage while the phone is short of RAM, so Android
     // can drop it and read it back instead of compressing it into swap, which slowed Ocarina of
@@ -1628,6 +1683,7 @@ private:
             size_t chunk_bytes = 0;
             u64 moved = 0;
             u64 paused_us = 0;
+            u64 stall_us = 0;
             const auto move_chunk = [&] {
                 // Copy while the game runs (reading swapped pages and writing storage take
                 // seconds), then pause only to write what changed meanwhile and switch the views.
@@ -1635,6 +1691,10 @@ private:
                 const auto begin = std::chrono::steady_clock::now();
                 {
                     auto lock = system.StallApplication();
+                    stall_us += static_cast<u64>(
+                        std::chrono::duration_cast<std::chrono::microseconds>(
+                            std::chrono::steady_clock::now() - begin)
+                            .count());
                     moved += backing.MoveToStorage(chunk, directory, true);
                     system.UnstallApplication();
                 }
@@ -1676,8 +1736,10 @@ private:
             if (moved != 0) {
                 LOG_INFO(Service,
                          "nx2:gpu RAM saver: moved {} MiB of GPU pool data to storage ({} MiB in "
-                         "all), the game paused {} ms in all; the phone had {} MiB available",
-                         moved >> 20, moved_total >> 20, paused_us / 1000, available >> 20);
+                         "all), the game paused {} ms in all ({} ms of it waiting for the game to "
+                         "stop); the phone had {} MiB available",
+                         moved >> 20, moved_total >> 20, paused_us / 1000, stall_us / 1000,
+                         available >> 20);
             }
         }
     }
