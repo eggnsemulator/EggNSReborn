@@ -73,6 +73,9 @@ public:
     size_t MoveToStorage(std::span<const std::pair<size_t, size_t>> ranges,
                          const std::string& directory);
 
+    /// The (physical offset, length) ranges MoveToStorage holds in storage now.
+    [[nodiscard]] std::vector<std::pair<size_t, size_t>> StoredRanges() const;
+
     /// Where the frontend wants MoveToStorage's file: on Android the app's internal storage, as
     /// shared storage (Android/data) can't hold an unnamed file. Empty when not set.
     static void SetStorageDirectory(std::string directory);

@@ -1617,6 +1617,10 @@ private:
                     }
                 }
             }
+            // Offers for memory already in storage would pause the game to move nothing.
+            for (const auto& [offset, length] : backing.StoredRanges()) {
+                pending -= boost::icl::interval<size_t>::right_open(offset, offset + length);
+            }
             if (pending.empty()) {
                 continue;
             }
