@@ -722,8 +722,82 @@ public:
         }
     }
 
+    boost::icl::interval_set<size_t> PagesOf(std::span<const std::pair<size_t, size_t>> ranges) const {
+        boost::icl::interval_set<size_t> pieces;
+        for (const auto& [offset, length] : ranges) {
+            const size_t first = Common::AlignUp(offset, host_page_size);
+            const size_t last =
+                (std::min)(Common::AlignDown(offset + length, host_page_size), backing_size);
+            if (first < last) {
+                pieces += boost::icl::interval<size_t>::right_open(first, last);
+            }
+        }
+        return pieces;
+    }
+
+    /// The slow part of a move, while the game runs: copies the ranges' data to the file. A
+    /// later MoveToStorage of the same ranges only fixes what changed meanwhile.
+    void PrepareStorage(std::span<const std::pair<size_t, size_t>> ranges,
+                        const std::string& directory) {
+        if (fd < 0 || page_states != nullptr || ranges.empty()) {
+            return;
+        }
+        boost::icl::interval_set<size_t> pieces = PagesOf(ranges);
+        {
+            std::scoped_lock lk{storage_mutex};
+            if (!OpenStorage(directory)) {
+                return;
+            }
+            pieces -= storage_ranges;
+        }
+        // Not under storage_mutex: these offsets aren't stored yet, so nothing else uses them in
+        // the file, and guest maps must not wait on storage writes.
+        for (const auto& piece : pieces) {
+            CopyData(fd, storage_fd, piece.lower(), piece.upper());
+        }
+    }
+
+    /// Makes the file match memory in [first, last): pages that changed since PrepareStorage are
+    /// written again, and pages cleared since are cleared in the file.
+    bool SyncData(size_t first, size_t last) {
+        std::vector<u8> stored(host_page_size);
+        off_t position = static_cast<off_t>(first);
+        const off_t end = static_cast<off_t>(last);
+        while (position < end) {
+            off_t data = lseek(fd, position, SEEK_DATA);
+            if (data < 0 || data > end) {
+                data = end;
+            }
+            if (data > position) {
+                fallocate(storage_fd, FALLOC_FL_PUNCH_HOLE | FALLOC_FL_KEEP_SIZE, position,
+                          data - position);
+            }
+            if (data >= end) {
+                break;
+            }
+            off_t hole = lseek(fd, data, SEEK_HOLE);
+            if (hole < 0 || hole > end) {
+                hole = end;
+            }
+            for (off_t page = data; page < hole; page += static_cast<off_t>(host_page_size)) {
+                const u8* const memory = backing_base + page;
+                if (pread(storage_fd, stored.data(), host_page_size, page) ==
+                        static_cast<ssize_t>(host_page_size) &&
+                    std::memcmp(stored.data(), memory, host_page_size) == 0) {
+                    continue;
+                }
+                if (pwrite(storage_fd, memory, host_page_size, page) !=
+                    static_cast<ssize_t>(host_page_size)) {
+                    return false;
+                }
+            }
+            position = hole;
+        }
+        return true;
+    }
+
     size_t MoveToStorage(std::span<const std::pair<size_t, size_t>> ranges,
-                         const std::string& directory) {
+                         const std::string& directory, bool prepared) {
         if (fd < 0 || page_states != nullptr || ranges.empty()) {
             return 0;
         }
@@ -731,25 +805,22 @@ public:
         if (!OpenStorage(directory)) {
             return 0;
         }
-        boost::icl::interval_set<size_t> pieces;
-        for (const auto& [offset, length] : ranges) {
-            const size_t first = Common::AlignUp(offset, host_page_size);
-            const size_t last = (std::min)(Common::AlignDown(offset + length, host_page_size), backing_size);
-            if (first < last) {
-                pieces += boost::icl::interval<size_t>::right_open(first, last);
-            }
-        }
+        boost::icl::interval_set<size_t> pieces = PagesOf(ranges);
         pieces -= storage_ranges;
         boost::icl::interval_set<size_t> failed;
         for (const auto& piece : pieces) {
-            if (!CopyData(fd, storage_fd, piece.lower(), piece.upper())) {
-                LOG_WARNING(Common_Memory, "RAM saver: writing to storage failed: {}", strerror(errno));
+            const bool copied = prepared ? SyncData(piece.lower(), piece.upper())
+                                         : CopyData(fd, storage_fd, piece.lower(), piece.upper());
+            if (!copied) {
+                LOG_WARNING(Common_Memory, "RAM saver: writing to storage failed: {}",
+                            strerror(errno));
                 failed += piece;
             }
         }
         for (const auto& piece : failed) {
             fallocate(storage_fd, FALLOC_FL_PUNCH_HOLE | FALLOC_FL_KEEP_SIZE,
-                      static_cast<off_t>(piece.lower()), static_cast<off_t>(piece.upper() - piece.lower()));
+                      static_cast<off_t>(piece.lower()),
+                      static_cast<off_t>(piece.upper() - piece.lower()));
         }
         pieces -= failed;
         struct stat info{};
@@ -1440,13 +1511,22 @@ std::string HostMemory::StorageDirectory() {
 }
 
 size_t HostMemory::MoveToStorage(std::span<const std::pair<size_t, size_t>> ranges,
-                                 const std::string& directory) {
+                                 const std::string& directory, bool prepared) {
 #if defined(__linux__) && !(defined(__OPENORBIS__) || defined(__managarm__))
     if (impl) {
-        return impl->MoveToStorage(ranges, directory);
+        return impl->MoveToStorage(ranges, directory, prepared);
     }
 #endif
     return 0;
+}
+
+void HostMemory::PrepareStorage(std::span<const std::pair<size_t, size_t>> ranges,
+                                const std::string& directory) {
+#if defined(__linux__) && !(defined(__OPENORBIS__) || defined(__managarm__))
+    if (impl) {
+        impl->PrepareStorage(ranges, directory);
+    }
+#endif
 }
 
 void HostMemory::MoveToMemory(size_t physical_offset, size_t length) {

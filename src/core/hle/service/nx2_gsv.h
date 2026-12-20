@@ -1565,8 +1565,8 @@ private:
     // RAM saver: texture data the GPU has its own copy of and the game stopped rewriting (offered
     // by the texture cache) moves to a file in storage while the phone is short of RAM, so Android
     // can drop it and read it back instead of compressing it into swap, which slowed Ocarina of
-    // Time on 12 GB phones to a black screen. The game is paused for each 64 MiB moved, so it
-    // can't write to memory that is changing hands.
+    // Time on 12 GB phones to a black screen. Each 64 MiB is copied while the game runs, then the
+    // game is paused only to rewrite what changed and switch the memory over.
     void RunRamSaver(std::stop_token stop) {
         auto& gpu_memory = system.Host1x().MemoryManager();
         auto& backing = system.DeviceMemory().buffer;
@@ -1629,10 +1629,13 @@ private:
             u64 moved = 0;
             u64 paused_us = 0;
             const auto move_chunk = [&] {
+                // Copy while the game runs (reading swapped pages and writing storage take
+                // seconds), then pause only to write what changed meanwhile and switch the views.
+                backing.PrepareStorage(chunk, directory);
                 const auto begin = std::chrono::steady_clock::now();
                 {
                     auto lock = system.StallApplication();
-                    moved += backing.MoveToStorage(chunk, directory);
+                    moved += backing.MoveToStorage(chunk, directory, true);
                     system.UnstallApplication();
                 }
                 paused_us += static_cast<u64>(std::chrono::duration_cast<std::chrono::microseconds>(
