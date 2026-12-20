@@ -321,11 +321,24 @@ void DefineSsbos(EmitContext& ctx, StorageTypeDefinition& type_def,
     type_def.array = struct_pointer;
     type_def.element = ctx.TypePointer(spv::StorageClass::StorageBuffer, type);
 
+    // A shader that writes no buffer memory at all gets its storage buffers marked read-only
+    // and unaliased, so the driver may merge and move their loads. Ocarina of Time's vertex shader
+    // bf5b5d00c996b5c4 reads the bases of six of its seven global buffers from a pointer table in
+    // a storage buffer at every one of its 61 accesses: 732 loads a vertex the driver had to keep,
+    // in order, as the buffers were writable. With nothing written, no other binding of the same
+    // memory can change what a load reads during the invocation.
+    const bool read_only{!info.stores_global_memory && !info.requires_coherent_global_memory &&
+                         std::ranges::none_of(info.storage_buffers_descriptors,
+                                              [](const auto& desc) { return desc.is_written; })};
     u32 index{};
     for (const StorageBufferDescriptor& desc : info.storage_buffers_descriptors) {
         const Id id{ctx.AddGlobalVariable(struct_pointer, spv::StorageClass::StorageBuffer)};
         ctx.Decorate(id, spv::Decoration::Binding, binding);
         ctx.Decorate(id, spv::Decoration::DescriptorSet, 0U);
+        if (read_only) {
+            ctx.Decorate(id, spv::Decoration::NonWritable);
+            ctx.Decorate(id, spv::Decoration::Restrict);
+        }
         ctx.Name(id, fmt::format("ssbo{}", index));
         if (ctx.profile.supported_spirv >= 0x00010400) {
             ctx.interfaces.push_back(id);
