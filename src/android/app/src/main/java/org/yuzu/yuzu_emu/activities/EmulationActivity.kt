@@ -29,6 +29,7 @@ import android.os.Handler
 import android.os.Looper
 import androidx.navigation.NavOptions
 import org.yuzu.yuzu_emu.fragments.EmulationFragment
+import org.yuzu.yuzu_emu.utils.CrashReporter
 import org.yuzu.yuzu_emu.utils.CustomSettingsHandler
 import android.util.Rational
 import android.view.InputDevice
@@ -821,6 +822,7 @@ class EmulationActivity : AppCompatActivity(), SensorEventListener, InputManager
         }
         hasEmulationSession = true
         processHasEmulationSession = true
+        CrashReporter.markSessionStarted(this)
         emulationViewModel.setEmulationStarted(true)
         emulationViewModel.setIsEmulationStopping(false)
         emulationViewModel.setEmulationStopped(false)
@@ -835,6 +837,7 @@ class EmulationActivity : AppCompatActivity(), SensorEventListener, InputManager
         }
         hasEmulationSession = false
         processHasEmulationSession = false
+        CrashReporter.markSessionEnded(this)
         if (isWaitingForRomSwapStop) {
             romSwapNativeStopped = true
             Log.info("[EmulationActivity] ROM swap native stop acknowledged")
