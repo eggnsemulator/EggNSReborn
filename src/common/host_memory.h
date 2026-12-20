@@ -70,8 +70,14 @@ public:
     /// compress them into swap. Every view of a range moves with its data. Call it while nothing
     /// writes to the ranges. Returns the bytes moved; 0 where the platform or the file can't.
     /// Clearing a range takes it back into memory.
+    /// With prepared, PrepareStorage already copied the ranges and only what changed since is
+    /// written, so the call is short enough to make with the guest paused.
     size_t MoveToStorage(std::span<const std::pair<size_t, size_t>> ranges,
-                         const std::string& directory);
+                         const std::string& directory, bool prepared = false);
+
+    /// Copies the ranges' data to the storage file without moving them, while the guest runs.
+    void PrepareStorage(std::span<const std::pair<size_t, size_t>> ranges,
+                        const std::string& directory);
 
     /// The (physical offset, length) ranges MoveToStorage holds in storage now.
     [[nodiscard]] std::vector<std::pair<size_t, size_t>> StoredRanges() const;
