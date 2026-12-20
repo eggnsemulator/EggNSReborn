@@ -2214,13 +2214,18 @@ private:
             m_stats.last_present = entered;
             // Every 10 s as well: in a slow scene 600 presents take minutes, and Android ends
             // the app without a log line when memory runs out.
+            ++m_presents_since_memory_log;
             if (entered - m_last_memory_log >= std::chrono::seconds{10}) {
+                const double seconds =
+                    std::chrono::duration<double>(entered - m_last_memory_log).count();
                 m_last_memory_log = entered;
                 const auto [rss_mib, available_mib] = ProcessMemoryMiB();
                 LOG_INFO(Service,
                          "nx2:vi2 memory: app {} MiB (with what Android swapped out), "
-                         "phone has {} MiB available",
-                         rss_mib, available_mib);
+                         "phone has {} MiB available; {:.1f} frames per second",
+                         rss_mib, available_mib,
+                         seconds < 60.0 ? m_presents_since_memory_log / seconds : 0.0);
+                m_presents_since_memory_log = 0;
                 // Every 30 s, where that memory is, on a thread of its own (smaps takes tens of ms).
                 if (++m_memory_logs % 3 == 1 && !m_breakdown_running->exchange(true)) {
                     LogConsoleRamSplit();
@@ -2338,6 +2343,7 @@ private:
     u32 m_wait_timeouts{};
     std::chrono::steady_clock::time_point m_last_memory_log{};
     u64 m_memory_logs{};
+    u64 m_presents_since_memory_log{};
     std::shared_ptr<std::atomic<bool>> m_breakdown_running{
         std::make_shared<std::atomic<bool>>()};
     struct PresentStats {

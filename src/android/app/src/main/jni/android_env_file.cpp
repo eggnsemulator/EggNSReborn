@@ -41,6 +41,9 @@ __attribute__((constructor(101))) void LoadEnvFile() {
     // TEST BUILD ONLY (wip/rog5-nce): log what the GPU was running when it hangs or is lost.
     // Remove before merging.
     setenv("EDEN_NX2_HANG_WATCH", "1", 0);
+    // TEST BUILD ONLY: GPU thread time per zone and who waits on the GPU, every second, to find
+    // what holds Ocarina of Time at a few frames per second. Remove before merging.
+    setenv("EDEN_NX2_GPU_PROFILE", "1", 0);
 
     const std::string package = PackageName();
     if (package.empty()) {
