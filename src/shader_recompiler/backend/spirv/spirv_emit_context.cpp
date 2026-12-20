@@ -1017,6 +1017,41 @@ void EmitContext::DefineGlobalMemoryFunctions(const IR::Program& program) {
     // Worth it once the unrolled tests are many; 331e607152ce78d5 has 32 buffers.
     const bool compact{profile.compact_global_memory && info.native_global_bounds &&
                        num_buffers >= 8};
+    // With fewer buffers the unrolled tests stay (a resolver loop at every access gave Turnip's
+    // compiler so many blocks that it ran out of memory on the mesh shaders), but the bases are
+    // read once by the prologue into Private variables instead of from memory at every access:
+    // Ocarina of Time's vertex shader bf5b5d00c996b5c4 (7 buffers, 61 accesses, a light probe grid
+    // read through pointers) read its 7 bases 61 times over and took 15-34 ms of a frame on Turnip
+    // for 38,646 vertices.
+    // Only where nothing the shader writes can change a base: a base read through a pointer
+    // table could be written by the shader before an access.
+    const bool writes_memory{info.stores_global_memory ||
+                             std::ranges::any_of(info.storage_buffers_descriptors,
+                                                 [](const auto& desc) { return desc.is_written; })};
+    const bool hoisted_bases{!compact && profile.compact_global_memory &&
+                             info.native_global_bounds && num_buffers >= 2 && !writes_memory};
+    const Id private_base_type{TypePointer(spv::StorageClass::Private, U64)};
+    if (hoisted_bases) {
+        const Id bases_type{TypeArray(U64, Const(static_cast<u32>(num_buffers)))};
+        global_bases = AddGlobalVariable(TypePointer(spv::StorageClass::Private, bases_type),
+                                         spv::StorageClass::Private);
+        if (profile.supported_spirv >= 0x00010400) {
+            interfaces.push_back(global_bases);
+        }
+        init_global_bases_func =
+            OpFunction(void_id, spv::FunctionControlMask::MaskNone, TypeFunction(void_id));
+        AddLabel();
+        for (size_t index = 0; index < num_buffers; ++index) {
+            OpStore(OpAccessChain(private_base_type, global_bases, Const(static_cast<u32>(index))),
+                    base_address(index));
+        }
+        OpReturn();
+        OpFunctionEnd();
+    }
+    const auto hoisted_base{[&](size_t index) {
+        return OpLoad(U64, OpAccessChain(private_base_type, global_bases,
+                                         Const(static_cast<u32>(index))));
+    }};
     Id resolve_func{};
     if (compact) {
         const Id bases_type{TypeArray(U64, Const(static_cast<u32>(num_buffers)))};
@@ -1123,7 +1158,7 @@ void EmitContext::DefineGlobalMemoryFunctions(const IR::Program& program) {
             Id best_index{Const(~0U)};
             Id best_distance{Constant(U64, ~u64{0})};
             for (size_t index = 0; index < num_buffers; ++index) {
-                bases[index] = base_address(index);
+                bases[index] = hoisted_bases ? hoisted_base(index) : base_address(index);
                 const Id distance{OpISub(U64, addr, bases[index])};
                 const Id better{OpLogicalAnd(U1, OpUGreaterThanEqual(U1, addr, bases[index]),
                                              OpULessThan(U1, distance, best_distance))};
