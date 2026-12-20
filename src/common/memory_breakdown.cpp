@@ -161,6 +161,28 @@ std::string DescribeBusyThreads() {
                   [](const Busy& a, const Busy& b) { return a.cpu + a.faults > b.cpu + b.faults; });
         result = fmt::format("all threads {:.0f}% CPU, {:.0f} pages/s read back from storage or swap;",
                              total_cpu, total_faults);
+        // Adreno: how busy the GPU was lately and at what clock, where the kernel lets apps read it.
+        const auto read_number = [](const char* path) -> long long {
+            std::FILE* const f = std::fopen(path, "r");
+            if (f == nullptr) {
+                return -1;
+            }
+            long long value = -1;
+            if (std::fscanf(f, "%lld", &value) != 1) {
+                value = -1;
+            }
+            std::fclose(f);
+            return value;
+        };
+        const long long busy = read_number("/sys/class/kgsl/kgsl-3d0/gpu_busy_percentage");
+        const long long clock = read_number("/sys/class/kgsl/kgsl-3d0/gpuclk");
+        if (busy >= 0) {
+            result += fmt::format(" GPU {}% busy", busy);
+            if (clock > 0) {
+                result += fmt::format(" at {} MHz", clock / 1000000);
+            }
+            result += ";";
+        }
         for (size_t i = 0; i < busiest.size() && i < 10; ++i) {
             result += fmt::format(" {} {:.0f}% {:.0f}/s,", busiest[i].name, busiest[i].cpu,
                                   busiest[i].faults);

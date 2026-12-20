@@ -44,6 +44,8 @@ __attribute__((constructor(101))) void LoadEnvFile() {
     // TEST BUILD ONLY: GPU thread time per zone and who waits on the GPU, every second, to find
     // what holds Ocarina of Time at a few frames per second. Remove before merging.
     setenv("EDEN_NX2_GPU_PROFILE", "1", 0);
+    // TEST BUILD ONLY: host GPU time of one frame in every 600, by shader. Remove before merging.
+    setenv("EDEN_DKB_FRAME_TRACE", "1", 0);
 
     const std::string package = PackageName();
     if (package.empty()) {
