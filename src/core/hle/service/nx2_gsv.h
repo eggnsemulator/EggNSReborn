@@ -2042,6 +2042,10 @@ private:
                         if (!breakdown.empty()) {
                             LOG_INFO(Service, "nx2:vi2 memory by kind: {}", breakdown);
                         }
+                        const std::string threads = Common::DescribeBusyThreads();
+                        if (!threads.empty()) {
+                            LOG_INFO(Service, "nx2:vi2 threads over the last 30 s: {}", threads);
+                        }
                         running->store(false);
                     }).detach();
                 }
