@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include <string>
 #include <atomic>
 #include <memory>
 #include <mutex>
@@ -147,6 +148,10 @@ namespace Vulkan {
         /// Device memory VMA holds in its blocks and dedicated allocations, and what its
         /// allocations use of it.
         void Statistics(u64 &block_bytes, u64 &allocation_bytes, u64 &allocation_count) const;
+
+        /// VMA's allocations grouped by kind (buffer, optimal image, free range...) and Vulkan
+        /// usage flags, the largest groups first.
+        std::string DescribeAllocations(size_t max_groups) const;
 
         vk::Buffer CreateBuffer(const VkBufferCreateInfo &ci, MemoryUsage usage,
                                 VkDeviceSize min_alignment) const;
