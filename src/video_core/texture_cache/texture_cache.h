@@ -7,6 +7,8 @@
 #pragma once
 
 #include <algorithm>
+#include <chrono>
+#include <unordered_map>
 #include <atomic>
 #include <numeric>
 #include <cstdlib>
@@ -141,6 +143,48 @@ TextureCache<P>::TextureCache(Runtime& runtime_, Tegra::MaxwellDeviceMemoryManag
         swizzle_chunk_size = 0;
         swizzle_slices_per_batch = 0;
     }
+}
+
+template <class P>
+void TextureCache<P>::LogMemoryBreakdown() {
+    // What fills the cache: GPU-written images (render targets and the like) or textures, by how
+    // long ago they were last used, and the formats holding the most.
+    struct Bucket {
+        u64 bytes{};
+        u32 count{};
+    };
+    std::array<Bucket, 6> buckets{}; // {gpu written, texture} x {<10, <120, older frames}
+    std::unordered_map<u32, Bucket> formats;
+    u64 largest{};
+    for (const auto [image_id, image] : slot_images) {
+        if (False(image->flags & ImageFlagBits::Registered) || image->lru_index == SIZE_MAX) {
+            continue;
+        }
+        const u64 bytes = ImageMemoryBytes(*image);
+        const u64 tick = lru_cache.Tick(image->lru_index);
+        const u64 age = frame_tick > tick ? frame_tick - tick : 0;
+        const size_t kind = True(image->flags & ImageFlagBits::GpuModified) ? 0 : 3;
+        Bucket& bucket = buckets[kind + (age < 10 ? 0 : age < 120 ? 1 : 2)];
+        bucket.bytes += bytes;
+        ++bucket.count;
+        Bucket& format = formats[static_cast<u32>(image->info.format)];
+        format.bytes += bytes;
+        ++format.count;
+        largest = (std::max)(largest, bytes);
+    }
+    std::vector<std::pair<u32, Bucket>> top(formats.begin(), formats.end());
+    std::ranges::sort(top, [](const auto& a, const auto& b) { return a.second.bytes > b.second.bytes; });
+    std::string top_formats;
+    for (size_t i = 0; i < (std::min)(top.size(), size_t{5}); ++i) {
+        top_formats += fmt::format("{}{} {} MiB ({})", i ? ", " : "", top[i].first,
+                                   top[i].second.bytes >> 20, top[i].second.count);
+    }
+    const auto b = [&](size_t i) { return fmt::format("{} MiB ({})", buckets[i].bytes >> 20, buckets[i].count); };
+    LOG_INFO(HW_GPU,
+             "Texture cache contents: {} MiB at frame {}; GPU-written used <10 frames ago {}, "
+             "<120 {}, older {}; textures <10 {}, <120 {}, older {}; largest {} MiB; formats {}",
+             total_used_memory >> 20, frame_tick, b(0), b(1), b(2), b(3), b(4), b(5), largest >> 20,
+             top_formats);
 }
 
 template <class P>
@@ -541,6 +585,10 @@ void TextureCache<P>::TickFrame() {
     // budget alone let Ocarina of Time's images reach 2.5 GiB with 1.7 GiB of RAM left, and Android
     // closed the game. Keep the cache to what it holds plus the RAM still free above a reserve, and
     // below the RAM's reserve give back half the shortfall at each check (Asterwake's rule).
+    if (const auto now = std::chrono::steady_clock::now(); now >= next_breakdown_log) {
+        next_breakdown_log = now + std::chrono::seconds{30};
+        LogMemoryBreakdown();
+    }
     if (phone_ram_check_frames++ % 30 == 0) {
         const u64 total = Common::GetMemInfo().TotalPhysicalMemory;
         const u64 available = Common::GetAvailablePhysicalMemory();
