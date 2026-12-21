@@ -81,6 +81,7 @@ std::string DescribeBusyThreads() {
     struct Sample {
         std::string name;
         unsigned long long ticks;
+        unsigned long long system_ticks;
         unsigned long long major_faults;
     };
     static std::mutex mutex;
@@ -120,7 +121,7 @@ std::string DescribeBusyThreads() {
                             &majflt, &utime, &stime) != 3) {
                 continue;
             }
-            current[tid] = {std::string(open + 1, close), utime + stime, majflt};
+            current[tid] = {std::string(open + 1, close), utime + stime, stime, majflt};
         }
         closedir(tasks);
     }
@@ -132,6 +133,7 @@ std::string DescribeBusyThreads() {
         struct Busy {
             std::string name;
             double cpu;
+            double system_cpu;
             double faults;
         };
         std::map<std::string, Busy> by_name;
@@ -144,11 +146,17 @@ std::string DescribeBusyThreads() {
             const unsigned long long faults =
                 it == previous.end() ? sample.major_faults
                                      : sample.major_faults - (std::min)(sample.major_faults, it->second.major_faults);
+            const unsigned long long system_ticks =
+                it == previous.end() ? sample.system_ticks
+                                     : sample.system_ticks - (std::min)(sample.system_ticks, it->second.system_ticks);
             const double cpu = 100.0 * static_cast<double>(ticks) / ticks_per_second / seconds;
+            const double system_cpu =
+                100.0 * static_cast<double>(system_ticks) / ticks_per_second / seconds;
             const double fault_rate = static_cast<double>(faults) / seconds;
             auto& busy = by_name[sample.name];
             busy.name = sample.name;
             busy.cpu += cpu;
+            busy.system_cpu += system_cpu;
             busy.faults += fault_rate;
             total_cpu += cpu;
             total_faults += fault_rate;
@@ -184,8 +192,8 @@ std::string DescribeBusyThreads() {
             result += ";";
         }
         for (size_t i = 0; i < busiest.size() && i < 10; ++i) {
-            result += fmt::format(" {} {:.0f}% {:.0f}/s,", busiest[i].name, busiest[i].cpu,
-                                  busiest[i].faults);
+            result += fmt::format(" {} {:.0f}% ({:.0f}% in the kernel) {:.0f}/s,", busiest[i].name,
+                                  busiest[i].cpu, busiest[i].system_cpu, busiest[i].faults);
         }
         if (!result.empty() && result.back() == ',') {
             result.pop_back();

@@ -4,9 +4,15 @@
 // SPDX-FileCopyrightText: Copyright 2020 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <algorithm>
+#include <array>
+#include <functional>
+#include <atomic>
 #include <chrono>
 #include <cstdlib>
+#include <ctime>
 #include <thread>
+#include "common/logging.h"
 #include "common/scope_exit.h"
 #include "common/settings.h"
 #include "core/core.h"
@@ -18,6 +24,63 @@
 #include "core/hle/kernel/svc.h"
 
 namespace Kernel {
+
+namespace {
+
+// Where the emulated cores' host CPU time goes, every 30 s: the game's own code (with the faults
+// taken while it runs) or each supervisor call the emulator serves. Ocarina of Time's main thread
+// took 60-70 ms of CPU a frame on a Galaxy S25 Ultra.
+struct CoreCpuProfile {
+    std::atomic<u64> guest_ns{};
+    std::array<std::atomic<u64>, 256> svc_ns{};
+    std::array<std::atomic<u32>, 256> svc_calls{};
+};
+std::array<CoreCpuProfile, 4> g_core_cpu;
+std::atomic<s64> g_core_cpu_next_report{};
+
+u64 ThreadCpuNs() {
+    timespec ts{};
+    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts);
+    return static_cast<u64>(ts.tv_sec) * 1'000'000'000ULL + static_cast<u64>(ts.tv_nsec);
+}
+
+void ReportCoreCpu() {
+    const s64 now = std::chrono::duration_cast<std::chrono::milliseconds>(
+                        std::chrono::steady_clock::now().time_since_epoch())
+                        .count();
+    s64 next = g_core_cpu_next_report.load(std::memory_order_relaxed);
+    if (next == 0) {
+        g_core_cpu_next_report.compare_exchange_strong(next, now + 30'000);
+        return;
+    }
+    if (now < next || !g_core_cpu_next_report.compare_exchange_strong(next, now + 30'000)) {
+        return;
+    }
+    std::string text;
+    for (size_t core = 0; core < g_core_cpu.size(); ++core) {
+        CoreCpuProfile& profile = g_core_cpu[core];
+        const u64 guest = profile.guest_ns.exchange(0);
+        u64 svc_total{};
+        std::array<std::pair<u64, size_t>, 256> svcs{};
+        std::array<u32, 256> calls{};
+        for (size_t i = 0; i < 256; ++i) {
+            svcs[i] = {profile.svc_ns[i].exchange(0), i};
+            calls[i] = profile.svc_calls[i].exchange(0);
+            svc_total += svcs[i].first;
+        }
+        std::partial_sort(svcs.begin(), svcs.begin() + 4, svcs.end(), std::greater<>{});
+        text += fmt::format("{}core {}: game code {} ms/s, calls {} ms/s (", core ? "; " : "", core,
+                            guest / 30'000'000, svc_total / 30'000'000);
+        for (size_t i = 0; i < 4 && svcs[i].first != 0; ++i) {
+            text += fmt::format("{}{:#x} {} ms/s {}/s", i ? ", " : "", svcs[i].second,
+                                svcs[i].first / 30'000'000, calls[svcs[i].second] / 30);
+        }
+        text += ")";
+    }
+    LOG_INFO(Kernel, "Emulated cores' CPU time: {}", text);
+}
+
+} // namespace
 
 PhysicalCore::PhysicalCore(KernelCore& kernel, std::size_t core_index)
     : m_core_index{core_index}
@@ -102,7 +165,12 @@ void PhysicalCore::RunThread(KernelCore& kernel, Kernel::KThread* thread) {
                     thread->SetStepState(StepState::StepPerformed);
                 }
             } else {
+                const u64 begin = ThreadCpuNs();
                 hr = interface->RunThread(thread);
+                if (m_core_index < g_core_cpu.size()) {
+                    g_core_cpu[m_core_index].guest_ns.fetch_add(ThreadCpuNs() - begin,
+                                                                std::memory_order_relaxed);
+                }
             }
 
             ExitContext();
@@ -155,7 +223,18 @@ void PhysicalCore::RunThread(KernelCore& kernel, Kernel::KThread* thread) {
         // Handle system calls.
         if (supervisor_call) {
             // Perform call.
-            Svc::Call(system, interface->GetSvcNumber());
+            const u32 svc = interface->GetSvcNumber();
+            const u64 begin = ThreadCpuNs();
+            const size_t core = m_core_index;
+            Svc::Call(system, svc);
+            if (core < g_core_cpu.size()) {
+                g_core_cpu[core].svc_ns[svc & 0xff].fetch_add(ThreadCpuNs() - begin,
+                                                              std::memory_order_relaxed);
+                g_core_cpu[core].svc_calls[svc & 0xff].fetch_add(1, std::memory_order_relaxed);
+                if (core == 0) {
+                    ReportCoreCpu();
+                }
+            }
             return;
         }
 
