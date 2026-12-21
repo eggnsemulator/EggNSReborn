@@ -335,6 +335,13 @@ void TextureCache<P>::RunGarbageCollector(bool out_of_memory, bool within_frame)
     bool high_priority_mode = false;
     bool aggressive_mode = false;
     bool evict_old_costly = false;
+    // GPU-written images are copied back to guest memory when evicted, and the copy waits for the
+    // GPU to finish everything queued. Unless memory has run out, only those unused for
+    // GPU_WRITTEN_MIN_AGE frames go: under the phone RAM cap, Ocarina of Time evicted render
+    // targets a few frames old, 3-4 GPU waits a second (135-185 ms a second on the GPU thread),
+    // and drew most of them again soon after.
+    static constexpr u64 GPU_WRITTEN_MIN_AGE = 120;
+    bool evict_gpu_written = out_of_memory;
     u64 ticks_to_destroy = 0;
     size_t num_iterations = 0;
     const auto Configure = [&](bool allow_aggressive) {
@@ -367,8 +374,8 @@ void TextureCache<P>::RunGarbageCollector(bool out_of_memory, bool within_frame)
     };
     std::vector<PendingDownload> downloads;
     const auto CanEvict = [this, &high_priority_mode, &aggressive_mode, &evict_old_costly,
-                           within_frame, out_of_memory](ImageId image_id,
-                                                        bool* out_must_download = nullptr) {
+                           &evict_gpu_written, within_frame,
+                           out_of_memory](ImageId image_id, bool* out_must_download = nullptr) {
         const auto& image = slot_images[image_id];
         if (True(image.flags & ImageFlagBits::IsDecoding)) {
             return false;
@@ -380,7 +387,7 @@ void TextureCache<P>::RunGarbageCollector(bool out_of_memory, bool within_frame)
         }
         if ((!aggressive_mode && !evict_old_costly &&
              True(image.flags & ImageFlagBits::CostlyLoad)) ||
-            (!high_priority_mode && must_download)) {
+            (must_download && (!high_priority_mode || !evict_gpu_written))) {
             return false;
         }
         // Collections within a long frame (loads) leave images the GPU drew: evicting them copies
@@ -518,6 +525,11 @@ void TextureCache<P>::RunGarbageCollector(bool out_of_memory, bool within_frame)
         evict_old_costly = false;
     }
     Collect();
+    if (high_priority_mode && !evict_gpu_written && frame_tick > GPU_WRITTEN_MIN_AGE) {
+        evict_gpu_written = true;
+        Collect(GPU_WRITTEN_MIN_AGE);
+        evict_gpu_written = false;
+    }
     if (out_of_memory || total_used_memory >= critical_memory) {
         Configure(true);
         Collect();
