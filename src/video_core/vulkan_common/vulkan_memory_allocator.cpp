@@ -655,4 +655,13 @@ void LogMemoryStatistics(const Device& device) {
     }
 }
 
+void MemoryAllocator::Statistics(u64 &block_bytes, u64 &allocation_bytes,
+                                 u64 &allocation_count) const {
+    VmaTotalStatistics stats{};
+    vmaCalculateStatistics(allocator, &stats);
+    block_bytes = stats.total.statistics.blockBytes;
+    allocation_bytes = stats.total.statistics.allocationBytes;
+    allocation_count = stats.total.statistics.allocationCount;
+}
+
 } // namespace Vulkan

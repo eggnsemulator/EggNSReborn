@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include <chrono>
 #include <climits>
 #include <vector>
 
@@ -117,6 +118,8 @@ private:
     VkDeviceAddress stream_buffer_address{};
     std::span<u8> stream_pointer;
     VkDeviceSize stream_buffer_size;
+    std::chrono::steady_clock::time_point next_memory_report{};
+    void LogMemoryReport();
 
     StreamRing<NUM_SYNCS> stream_ring;
 
