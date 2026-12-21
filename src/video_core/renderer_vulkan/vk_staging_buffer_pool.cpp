@@ -243,6 +243,8 @@ void StagingBufferPool::LogMemoryReport() {
              allocation_count, Report::image_bytes.load() >> 20, Report::image_count.load(),
              Report::buffer_cache_bytes.load() >> 20, pooled(upload_cache), pooled(download_cache),
              pooled(device_local_cache), stream_buffer_size >> 20);
+    LOG_INFO(Render_Vulkan, "GPU memory by kind and usage: {}",
+             memory_allocator.DescribeAllocations(14));
 }
 
 StagingBufferRef StagingBufferPool::GetStagingBuffer(size_t size, MemoryUsage usage,
