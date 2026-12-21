@@ -8,6 +8,9 @@
 #include <array>
 #include <bit>
 #include <limits>
+#include <string_view>
+#include <string>
+#include <map>
 #include <optional>
 #include <type_traits>
 #include <utility>
@@ -662,6 +665,62 @@ void MemoryAllocator::Statistics(u64 &block_bytes, u64 &allocation_bytes,
     block_bytes = stats.total.statistics.blockBytes;
     allocation_bytes = stats.total.statistics.allocationBytes;
     allocation_count = stats.total.statistics.allocationCount;
+}
+
+std::string MemoryAllocator::DescribeAllocations(size_t max_groups) const {
+    char* text{};
+    vmaBuildStatsString(allocator, &text, VK_TRUE);
+    if (text == nullptr) {
+        return {};
+    }
+    const std::string_view json{text};
+    struct Group {
+        u64 bytes{};
+        u64 count{};
+    };
+    std::map<std::pair<std::string, u64>, Group> groups;
+    const auto number_after = [&](size_t from, std::string_view key, size_t limit) -> std::optional<u64> {
+        const size_t at = json.find(key, from);
+        if (at == std::string_view::npos || at > limit) {
+            return std::nullopt;
+        }
+        size_t digit = json.find_first_of("0123456789", at + key.size());
+        if (digit == std::string_view::npos) {
+            return std::nullopt;
+        }
+        u64 value{};
+        while (digit < json.size() && json[digit] >= '0' && json[digit] <= '9') {
+            value = value * 10 + static_cast<u64>(json[digit++] - '0');
+        }
+        return value;
+    };
+    for (size_t at = json.find("\"Type\""); at != std::string_view::npos;
+         at = json.find("\"Type\"", at + 6)) {
+        const size_t open = json.find('"', at + 6);
+        const size_t close = open == std::string_view::npos ? open : json.find('"', open + 1);
+        if (close == std::string_view::npos) {
+            break;
+        }
+        const size_t end = (std::min)(json.find('}', close), json.size());
+        const auto size = number_after(close, "\"Size\"", end);
+        if (!size) {
+            continue;
+        }
+        const u64 usage = number_after(close, "\"Usage\"", end).value_or(0);
+        Group& group = groups[{std::string{json.substr(open + 1, close - open - 1)}, usage}];
+        group.bytes += *size;
+        ++group.count;
+    }
+    vmaFreeStatsString(allocator, text);
+    std::vector<std::pair<std::pair<std::string, u64>, Group>> sorted(groups.begin(), groups.end());
+    std::ranges::sort(sorted, [](const auto& a, const auto& b) { return a.second.bytes > b.second.bytes; });
+    std::string out;
+    for (size_t i = 0; i < (std::min)(sorted.size(), max_groups); ++i) {
+        const auto& [key, group] = sorted[i];
+        out += fmt::format("{}{} usage {:#x}: {} MiB ({})", i ? ", " : "", key.first, key.second,
+                           group.bytes >> 20, group.count);
+    }
+    return out;
 }
 
 } // namespace Vulkan
