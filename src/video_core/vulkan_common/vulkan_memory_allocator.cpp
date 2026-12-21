@@ -228,6 +228,13 @@ vk::Image MemoryAllocator::TryCreateImage(const VkImageCreateInfo &ci, bool dedi
 
 VkResult MemoryAllocator::AllocateImage(const VkImageCreateInfo &ci, bool dedicated, bool may_fail,
                                         vk::Image &image) const {
+#ifdef __ANDROID__
+    // Images of about 2 MiB and up get their own memory on phones: mixed with small ones in the
+    // 16 MiB blocks, the holes they left when freed held 380-540 MiB of Ocarina of Time's
+    // ~3.2 GB of device memory on a 12 GB phone, memory no other app could use.
+    dedicated |= u64{ci.extent.width} * ci.extent.height * ci.extent.depth * ci.arrayLayers >=
+                 512 * 1024;
+#endif
     const VmaAllocationCreateInfo alloc_ci = {
             // Best fit: images freed by the thousand leave holes in the blocks, which new ones
             // should fill before VMA takes another block.
