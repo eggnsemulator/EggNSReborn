@@ -144,6 +144,10 @@ namespace Vulkan {
 
         vk::Buffer CreateBuffer(const VkBufferCreateInfo &ci, MemoryUsage usage) const;
 
+        /// Device memory VMA holds in its blocks and dedicated allocations, and what its
+        /// allocations use of it.
+        void Statistics(u64 &block_bytes, u64 &allocation_bytes, u64 &allocation_count) const;
+
         vk::Buffer CreateBuffer(const VkBufferCreateInfo &ci, MemoryUsage usage,
                                 VkDeviceSize min_alignment) const;
 

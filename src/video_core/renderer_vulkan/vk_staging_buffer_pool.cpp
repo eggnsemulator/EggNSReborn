@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <utility>
 #include <vector>
 
@@ -18,6 +19,7 @@
 #include "common/literals.h"
 #include "common/logging.h"
 #include "common/settings.h"
+#include "video_core/memory_report.h"
 #include "video_core/nx2_profile.h"
 #include "video_core/renderer_vulkan/mesh_buffer_lifetime.h"
 #include "video_core/renderer_vulkan/vk_scheduler.h"
@@ -177,6 +179,10 @@ void StagingBufferPool::Touch(const StagingBufferRef& ref) {
 
 void StagingBufferPool::TickFrame() {
     current_delete_level = (current_delete_level + 1) % NUM_LEVELS;
+    if (const auto now = std::chrono::steady_clock::now(); now >= next_memory_report) {
+        next_memory_report = now + std::chrono::seconds{30};
+        LogMemoryReport();
+    }
 
     ReleaseCache(MemoryUsage::DeviceLocal);
     ReleaseCache(MemoryUsage::Upload);
@@ -212,6 +218,31 @@ StagingBufferRef StagingBufferPool::GetStreamBuffer(size_t size) {
         .log2_level{},
         .index{},
     };
+}
+
+void StagingBufferPool::LogMemoryReport() {
+    // Where the driver's device memory goes, every 30 s: what VMA holds and uses, and what the
+    // caches and this pool account for of it.
+    const auto pooled = [](const StagingBuffersCache& cache) {
+        u64 bytes{};
+        for (size_t level = 0; level < NUM_LEVELS; ++level) {
+            bytes += u64{cache[level].entries.size()} << level;
+        }
+        return bytes >> 20;
+    };
+    u64 block_bytes{};
+    u64 allocation_bytes{};
+    u64 allocation_count{};
+    memory_allocator.Statistics(block_bytes, allocation_bytes, allocation_count);
+    namespace Report = VideoCommon::MemoryReport;
+    LOG_INFO(Render_Vulkan,
+             "GPU memory: driver {} MiB; VMA blocks {} MiB holding {} MiB in {} allocations; "
+             "images {} MiB ({}), buffer cache {} MiB, staging upload {} MiB, download {} MiB, "
+             "device-local {} MiB, stream {} MiB",
+             device.GetDeviceMemoryUsage() >> 20, block_bytes >> 20, allocation_bytes >> 20,
+             allocation_count, Report::image_bytes.load() >> 20, Report::image_count.load(),
+             Report::buffer_cache_bytes.load() >> 20, pooled(upload_cache), pooled(download_cache),
+             pooled(device_local_cache), stream_buffer_size >> 20);
 }
 
 StagingBufferRef StagingBufferPool::GetStagingBuffer(size_t size, MemoryUsage usage,

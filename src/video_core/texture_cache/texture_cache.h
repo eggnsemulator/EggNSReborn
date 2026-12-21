@@ -28,6 +28,7 @@
 #include "common/memory_detect.h"
 #include "common/scope_exit.h"
 #include "common/settings.h"
+#include "video_core/memory_report.h"
 #include "common/slot_vector.h"
 #include "video_core/control/channel_state.h"
 #include "video_core/dirty_flags.h"
@@ -156,11 +157,18 @@ void TextureCache<P>::LogMemoryBreakdown() {
     std::array<Bucket, 6> buckets{}; // {gpu written, texture} x {<10, <120, older frames}
     std::unordered_map<u32, Bucket> formats;
     u64 largest{};
+    u64 all_bytes{};
+    u64 all_count{};
     for (const auto [image_id, image] : slot_images) {
-        if (False(image->flags & ImageFlagBits::Registered) || image->lru_index == SIZE_MAX) {
+        if (False(image->flags & ImageFlagBits::Registered)) {
             continue;
         }
         const u64 bytes = ImageMemoryBytes(*image);
+        all_bytes += bytes;
+        ++all_count;
+        if (image->lru_index == SIZE_MAX) {
+            continue;
+        }
         const u64 tick = lru_cache.Tick(image->lru_index);
         const u64 age = frame_tick > tick ? frame_tick - tick : 0;
         const size_t kind = True(image->flags & ImageFlagBits::GpuModified) ? 0 : 3;
@@ -172,6 +180,8 @@ void TextureCache<P>::LogMemoryBreakdown() {
         ++format.count;
         largest = (std::max)(largest, bytes);
     }
+    VideoCommon::MemoryReport::image_bytes = all_bytes;
+    VideoCommon::MemoryReport::image_count = all_count;
     std::vector<std::pair<u32, Bucket>> top(formats.begin(), formats.end());
     std::ranges::sort(top, [](const auto& a, const auto& b) { return a.second.bytes > b.second.bytes; });
     std::string top_formats;
