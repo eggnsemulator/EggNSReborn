@@ -182,6 +182,12 @@ class TextureCache : public VideoCommon::ChannelSetupCaches<TextureCacheChannelI
     u64 slack_margin{};           ///< Extra room for allocator block space the driver counts as used
     std::chrono::steady_clock::time_point next_breakdown_log{};
     void LogMemoryBreakdown();
+    u64 phone_ram_check_frames{};
+    u64 within_frame_check_bytes{}; ///< Cache size at the last collection within a frame
+    u64 phone_ram_cap{};          ///< Android: the most the RAM still free allows, 0 = not known
+    u64 phone_base_critical{};    ///< The thresholds before that cap
+    u64 phone_base_expected{};
+    u64 phone_capped_critical{};
     u64 astc_opaque_images{};
     u64 astc_alpha_images{};
     Common::ScratchBuffer<u8> astc_scan_buffer;
@@ -461,7 +467,12 @@ private:
     void OnGPUASRegister(size_t map_id) final override;
 
     /// Runs the Garbage Collector.
-    void RunGarbageCollector(bool out_of_memory);
+    void RunGarbageCollector(bool out_of_memory, bool within_frame = false);
+    /// Android: caps the collector's thresholds at what the phone's free RAM allows; checks the
+    /// RAM when check_ram is set.
+    void ApplyPhoneRamLimit(bool check_ram);
+    /// Collects during a frame once the cache is past its critical threshold.
+    void CollectWithinFrame();
 
     /// Find or create an image view in the guest descriptor table
     ImageViewId VisitImageView(u32 index, bool compute);

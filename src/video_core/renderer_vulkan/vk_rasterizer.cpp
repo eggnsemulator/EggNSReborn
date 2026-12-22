@@ -383,8 +383,11 @@ const RasterizerVulkan::MeshArena& RasterizerVulkan::AcquireMeshArena() {
                      needed >> 20, mesh_arena_size >> 20);
         }
     }
+    // Keep three idle arenas at most: one per submission in flight, a GPU-bound frame left
+    // Ocarina of Time with ten 32 MiB arenas on a phone, idle once the queue drained.
+    size_t idle{};
     std::erase_if(mesh_arenas, [&](const MeshArena& arena) {
-        return arena.counted && arena.size < mesh_arena_size;
+        return arena.counted && (arena.size < mesh_arena_size || ++idle > 3);
     });
     auto it{std::ranges::find_if(mesh_arenas, [](const MeshArena& arena) { return arena.counted; })};
     if (it == mesh_arenas.end()) {

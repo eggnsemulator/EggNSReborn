@@ -25,6 +25,7 @@
 #include <boost/container/small_vector.hpp>
 
 #include "common/alignment.h"
+#include "common/memory_detect.h"
 #include "common/scope_exit.h"
 #include "common/settings.h"
 #include "video_core/memory_report.h"
@@ -197,7 +198,64 @@ void TextureCache<P>::LogMemoryBreakdown() {
 }
 
 template <class P>
-void TextureCache<P>::RunGarbageCollector(bool out_of_memory) {
+void TextureCache<P>::ApplyPhoneRamLimit([[maybe_unused]] bool check_ram) {
+#ifdef __ANDROID__
+    // A phone's GPU memory is its RAM, which the emulated console and Android need too: the driver's
+    // budget alone let Ocarina of Time's images reach 2.5 GiB with 1.7 GiB of RAM left, and Android
+    // closed the game. Keep the cache to what it holds plus the RAM still free above a reserve, and
+    // below the RAM's reserve give back half the shortfall at each check (Asterwake's rule).
+    if (check_ram) {
+        const u64 total = Common::GetMemInfo().TotalPhysicalMemory;
+        const u64 available = Common::GetAvailablePhysicalMemory();
+        if (total != 0 && available != 0) {
+            const u64 reserve = (std::max)(total <= 12_GiB ? total / 12 : total / 32, u64{512_MiB});
+            u64 cap = available >= reserve
+                          ? total_used_memory + (available - reserve)
+                          : total_used_memory - (std::min)(total_used_memory, (reserve - available) / 2);
+            cap = (std::max)(cap, u64{512_MiB});
+            const u64 change = cap > phone_ram_cap ? cap - phone_ram_cap : phone_ram_cap - cap;
+            if (change >= 256_MiB && cap < phone_base_critical) {
+                LOG_INFO(HW_GPU,
+                         "Texture cache: phone RAM limit {} MiB ({} MiB in use, {} MiB of RAM "
+                         "available, {} MiB kept free)",
+                         cap >> 20, total_used_memory >> 20, available >> 20, reserve >> 20);
+            }
+            phone_ram_cap = cap;
+        }
+    }
+    if (critical_memory != phone_capped_critical || phone_base_critical == 0) {
+        // The thresholds were set again above: what the cap applies to.
+        phone_base_critical = critical_memory;
+        phone_base_expected = expected_memory;
+    }
+    if (phone_ram_cap != 0) {
+        critical_memory = (std::min)(phone_base_critical, phone_ram_cap);
+        expected_memory = (std::min)(phone_base_expected,
+                                     critical_memory - (std::min)(critical_memory / 4, u64{512_MiB}));
+        phone_capped_critical = critical_memory;
+    }
+#endif
+}
+
+template <class P>
+void TextureCache<P>::CollectWithinFrame() {
+    // Between frames the collector keeps the images of the last 10 frames, but one frame can last
+    // a minute while a game loads (Ocarina of Time on a 12 GB phone: images from 0.6 to 3.0 GB in
+    // one frame, over the 2.0 GB threshold, and Android closed the app). Past the critical
+    // threshold, at each 64 MiB of growth, images unused in this frame and the last one go.
+    if (total_used_memory < critical_memory ||
+        total_used_memory < within_frame_check_bytes + 64_MiB) {
+        return;
+    }
+    ApplyPhoneRamLimit(true);
+    if (total_used_memory >= critical_memory) {
+        RunGarbageCollector(false, true);
+    }
+    within_frame_check_bytes = total_used_memory;
+}
+
+template <class P>
+void TextureCache<P>::RunGarbageCollector(bool out_of_memory, bool within_frame) {
     host_oom_retry_frame = 0;
     bool high_priority_mode = false;
     bool aggressive_mode = false;
@@ -216,6 +274,10 @@ void TextureCache<P>::RunGarbageCollector(bool out_of_memory) {
         }();
         ticks_to_destroy = (std::max)(ticks_to_destroy, min_age);
         num_iterations = aggressive_mode ? 40 : (high_priority_mode ? 20 : 10);
+        if (within_frame) {
+            ticks_to_destroy = (std::max)(u64{1}, min_age);
+            num_iterations = 400;
+        }
     };
     // GPU-written images this pass evicts, copied back to guest memory together after it: one GPU
     // wait for all of them instead of one each (Ocarina of Time: ~35 waits, ~110 ms a second).
@@ -581,6 +643,7 @@ void TextureCache<P>::TickFrame() {
         next_breakdown_log = now + std::chrono::seconds{30};
         LogMemoryBreakdown();
     }
+    ApplyPhoneRamLimit(phone_ram_check_frames++ % 30 == 0);
 #endif
     if constexpr (requires { runtime.CurrentTick(); }) {
         while (!gpu_sentenced_images.empty() &&
@@ -1164,6 +1227,7 @@ typename P::Sampler& TextureCache<P>::GetSampler(SamplerId id) noexcept {
 
 template <class P>
 void TextureCache<P>::SynchronizeDescriptors(bool compute) {
+    CollectWithinFrame();
     if (compute) {
         const bool linked_tsc = kepler_compute->launch_description.linked_tsc;
         const u32 tic_limit = kepler_compute->regs.tic.limit;
