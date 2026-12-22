@@ -19,7 +19,7 @@ import org.yuzu.yuzu_emu.R
 /**
  * Keeps the last app crash (a Kotlin or Java exception) in a file, and shows it on the next
  * launch so it can be copied into a bug report. Crashes in the emulator core are written by the
- * native recorder (native_crash.cpp) to their own file and shown the same way. When Android ends
+ * native recorder to their own file and shown the same way. When Android ends
  * the app itself (out of memory, a kill signal, a freeze) neither recorder runs, so on Android 11
  * and newer the reason Android kept for that exit is shown as well.
  */
