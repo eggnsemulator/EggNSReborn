@@ -349,6 +349,14 @@ void TextureCache<P>::RunGarbageCollector(bool out_of_memory, bool within_frame)
         aggressive_mode =
             allow_aggressive && (out_of_memory || total_used_memory >= critical_memory);
         ticks_to_destroy = aggressive_mode ? 10ULL : high_priority_mode ? 25ULL : 50ULL;
+#ifdef __ANDROID__
+        // Far past the critical threshold, as when an area loads (Ocarina of Time on a 12 GB
+        // phone: 0.5 to 3.6 GB in 7 frames, then killed for memory): frames come slowly then, so
+        // the previous area's images stay "recent" for seconds. Keep only the last 2 frames'.
+        if (aggressive_mode && total_used_memory > critical_memory + 512_MiB) {
+            ticks_to_destroy = 2ULL;
+        }
+#endif
         // EDEN_NX2_TC_MIN_AGE=<frames>: never evict images used more recently (thrash tests).
         static const u64 min_age = [] {
             const char* value = std::getenv("EDEN_NX2_TC_MIN_AGE");
