@@ -8,6 +8,7 @@
 #include "video_core/vulkan_common/vma.h"
 
 #include <codecvt>
+#include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <locale>
@@ -19,6 +20,9 @@
 #include <string_view>
 #include <thread>
 #include <vector>
+
+#include <malloc.h>
+#include <sys/mman.h>
 #include <dlfcn.h>
 #include <unistd.h>
 
@@ -519,6 +523,66 @@ u64 EmulationSession::GetProgramId(JNIEnv* env, jstring jprogramId) {
     } catch (...) {
         return 0;
     }
+}
+
+// Before a game starts, make Android give it room: memory is claimed and filled until the phone has about 1 GiB left, then released. To find that
+// memory Android closes cached background apps and compresses idle pages of others, which stay
+// out of the way once the claim ends. At most 6 GiB, for at most 6 s.
+static void MakeRoomForGame() {
+    const auto available_mib = [] {
+        std::FILE* const f = std::fopen("/proc/meminfo", "r");
+        if (f == nullptr) {
+            return u64{0};
+        }
+        char line[128];
+        u64 kib{};
+        while (std::fgets(line, sizeof(line), f) != nullptr) {
+            if (std::sscanf(line, "MemAvailable: %llu kB", reinterpret_cast<unsigned long long*>(&kib)) == 1) {
+                break;
+            }
+        }
+        std::fclose(f);
+        return kib / 1024;
+    };
+    const auto start = std::chrono::steady_clock::now();
+    mallopt(M_PURGE, 0);
+    const u64 before = available_mib();
+    constexpr size_t chunk = size_t{64} << 20;
+    std::vector<void*> chunks;
+    // Random bytes, so the pages can't be compressed into little room.
+    std::vector<u64> pattern(64 * 1024 / sizeof(u64));
+    u64 state = 0x9E3779B97F4A7C15ULL;
+    for (u64& word : pattern) {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        word = state;
+    }
+    while (chunks.size() * chunk < (size_t{6} << 30) &&
+           std::chrono::steady_clock::now() - start < std::chrono::seconds{6}) {
+        const u64 available = available_mib();
+        if (available == 0 || available < 1024) {
+            break;
+        }
+        void* const p = mmap(nullptr, chunk, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS,
+                             -1, 0);
+        if (p == MAP_FAILED) {
+            break;
+        }
+        for (size_t offset = 0; offset < chunk; offset += pattern.size() * sizeof(u64)) {
+            std::memcpy(static_cast<u8*>(p) + offset, pattern.data(), pattern.size() * sizeof(u64));
+        }
+        chunks.push_back(p);
+    }
+    const u64 claimed = u64{chunks.size()} * (chunk >> 20);
+    for (void* const p : chunks) {
+        munmap(p, chunk);
+    }
+    const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                        std::chrono::steady_clock::now() - start)
+                        .count();
+    LOG_INFO(Frontend, "Made room for the game: {} MiB available before, {} MiB claimed, {} MiB available after ({} ms)",
+             before, claimed, available_mib(), ms);
 }
 
 static Core::SystemResultStatus RunEmulation(const std::string& filepath,
@@ -1366,6 +1430,7 @@ void Java_org_yuzu_yuzu_1emu_NativeLibrary_run(JNIEnv* env, jobject jobj, jstrin
                                                jboolean j_frontend_initiated) {
     const std::string path = Common::Android::GetJString(env, j_path);
 
+    MakeRoomForGame();
     const Core::SystemResultStatus result{
         RunEmulation(path, j_program_index, j_frontend_initiated)};
     if (result != Core::SystemResultStatus::Success) {
