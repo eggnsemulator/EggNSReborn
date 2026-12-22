@@ -38,6 +38,9 @@ struct CoreCpuProfile {
 std::array<CoreCpuProfile, 4> g_core_cpu;
 std::atomic<s64> g_core_cpu_next_report{};
 
+// A call that blocks can resume on another core's host thread, whose CPU clock is another one.
+thread_local const int t_host_thread = 0;
+
 u64 ThreadCpuNs() {
     timespec ts{};
     clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts);
@@ -226,10 +229,14 @@ void PhysicalCore::RunThread(KernelCore& kernel, Kernel::KThread* thread) {
             const u32 svc = interface->GetSvcNumber();
             const u64 begin = ThreadCpuNs();
             const size_t core = m_core_index;
+            const void* const host_thread = &t_host_thread;
             Svc::Call(system, svc);
             if (core < g_core_cpu.size()) {
-                g_core_cpu[core].svc_ns[svc & 0xff].fetch_add(ThreadCpuNs() - begin,
-                                                              std::memory_order_relaxed);
+                const u64 end = ThreadCpuNs();
+                if (host_thread == &t_host_thread && end >= begin) {
+                    g_core_cpu[core].svc_ns[svc & 0xff].fetch_add(end - begin,
+                                                                  std::memory_order_relaxed);
+                }
                 g_core_cpu[core].svc_calls[svc & 0xff].fetch_add(1, std::memory_order_relaxed);
                 if (core == 0) {
                     ReportCoreCpu();
