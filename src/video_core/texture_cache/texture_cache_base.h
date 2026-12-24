@@ -473,6 +473,8 @@ private:
     void ApplyPhoneRamLimit(bool check_ram);
     /// Collects during a frame once the cache is past its critical threshold.
     void CollectWithinFrame();
+    /// Frees deleted images whose GPU work has finished.
+    void ReleaseDeletedImages();
 
     /// Find or create an image view in the guest descriptor table
     ImageViewId VisitImageView(u32 index, bool compute);

@@ -238,11 +238,32 @@ void TextureCache<P>::ApplyPhoneRamLimit([[maybe_unused]] bool check_ram) {
 }
 
 template <class P>
+void TextureCache<P>::ReleaseDeletedImages() {
+    if constexpr (requires { runtime.CurrentTick(); }) {
+        while (!gpu_sentenced_images.empty() &&
+               runtime.IsFree(gpu_sentenced_images.front().tick)) {
+            gpu_sentenced_bytes -= gpu_sentenced_images.front().bytes;
+            gpu_sentenced_images.pop_front();
+        }
+        while (!retained_image_keepers.empty() &&
+               runtime.IsFree(retained_image_keepers.front().tick)) {
+            retained_image_keepers.pop_front();
+        }
+    }
+}
+
+template <class P>
 void TextureCache<P>::CollectWithinFrame() {
     // Between frames the collector keeps the images of the last 10 frames, but one frame can last
     // a minute while a game loads (Ocarina of Time on a 12 GB phone: images from 0.6 to 3.0 GB in
     // one frame, over the 2.0 GB threshold, and Android closed the app). Past the critical
     // threshold, at each 64 MiB of growth, images unused in this frame and the last one go.
+    // Images deleted earlier in this frame keep their memory until the GPU is past them, which
+    // was only checked between frames: with the cache held at 2.1 GB through a minute-long load,
+    // the driver's memory still went from 2.1 to 3.6 GB.
+    if (!gpu_sentenced_images.empty() || !retained_image_keepers.empty()) {
+        ReleaseDeletedImages();
+    }
     if (total_used_memory < critical_memory ||
         total_used_memory < within_frame_check_bytes + 64_MiB) {
         return;
@@ -645,16 +666,8 @@ void TextureCache<P>::TickFrame() {
     }
     ApplyPhoneRamLimit(phone_ram_check_frames++ % 30 == 0);
 #endif
+    ReleaseDeletedImages();
     if constexpr (requires { runtime.CurrentTick(); }) {
-        while (!gpu_sentenced_images.empty() &&
-               runtime.IsFree(gpu_sentenced_images.front().tick)) {
-            gpu_sentenced_bytes -= gpu_sentenced_images.front().bytes;
-            gpu_sentenced_images.pop_front();
-        }
-        while (!retained_image_keepers.empty() &&
-               runtime.IsFree(retained_image_keepers.front().tick)) {
-            retained_image_keepers.pop_front();
-        }
         if (frame_tick % 600 == 0) {
             const u64 total = free_guard.retained_held + free_guard.landed_early +
                               free_guard.freed_early + free_guard.unswizzle_dropped;
