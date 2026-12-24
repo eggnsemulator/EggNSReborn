@@ -257,7 +257,7 @@ void TextureCache<P>::CollectWithinFrame() {
     // Between frames the collector keeps the images of the last 10 frames, but one frame can last
     // a minute while a game loads (Ocarina of Time on a 12 GB phone: images from 0.6 to 3.0 GB in
     // one frame, over the 2.0 GB threshold, and Android closed the app). Past the critical
-    // threshold, at each 64 MiB of growth, images unused in this frame and the last one go.
+    // threshold, at each 64 MiB of growth, images unused since the previous such collection go.
     // Images deleted earlier in this frame keep their memory until the GPU is past them, which
     // was only checked between frames: with the cache held at 2.1 GB through a minute-long load,
     // the driver's memory still went from 2.1 to 3.6 GB.
@@ -271,6 +271,10 @@ void TextureCache<P>::CollectWithinFrame() {
     ApplyPhoneRamLimit(true);
     if (total_used_memory >= critical_memory) {
         RunGarbageCollector(false, true);
+        // Everything this frame used counts as current, and a load drew 2.4-3.1 GB of it in one
+        // frame (Ocarina of Time, 12 GB phone): start a new window, so that images not used again
+        // before the next collection count as two frames old there.
+        frame_tick += 2;
     }
     within_frame_check_bytes = total_used_memory;
 }
