@@ -20,6 +20,7 @@
 #include <boost/icl/interval_set.hpp>
 #include <fcntl.h>
 #include <sys/mman.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #include "common/scope_exit.h"
 #include "common/settings.h"
@@ -57,6 +58,8 @@
 #include <cstdlib>
 #include <mutex>
 #include <random>
+#include <span>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -545,9 +548,375 @@ public:
 
 #ifdef __linux__
     bool PunchHole(size_t offset, size_t length) {
+        if (storage_fd >= 0) {
+            // Pages kept in the storage file hold their data there: clear them there too.
+            std::scoped_lock lk{storage_mutex};
+            ForEachStoragePiece(offset, length, [&](size_t piece, size_t piece_length, bool stored) {
+                if (stored) {
+                    fallocate(storage_fd, FALLOC_FL_PUNCH_HOLE | FALLOC_FL_KEEP_SIZE,
+                              static_cast<off_t>(piece), static_cast<off_t>(piece_length));
+                }
+            });
+        }
         return fd >= 0 &&
                fallocate(fd, FALLOC_FL_PUNCH_HOLE | FALLOC_FL_KEEP_SIZE, static_cast<off_t>(offset),
                          static_cast<off_t>(length)) == 0;
+    }
+
+    /// Calls piece(host_offset, length, in_storage) for the parts of [offset, offset + length)
+    /// kept in the storage file and in memory. Hold storage_mutex.
+    template <typename Func>
+    void ForEachStoragePiece(size_t offset, size_t length, Func&& piece) const {
+        size_t position = offset;
+        const size_t end = offset + length;
+        if (storage_fd >= 0) {
+            const auto window = boost::icl::interval<size_t>::right_open(offset, end);
+            for (const auto& range : storage_ranges & window) {
+                const size_t first = range.lower();
+                const size_t last = range.upper();
+                if (first > position) {
+                    piece(position, first - position, false);
+                }
+                piece(first, last - first, true);
+                position = last;
+            }
+        }
+        if (position < end) {
+            piece(position, end - position, false);
+        }
+    }
+
+    /// Maps [host_offset, host_offset + length) of the backing at address, each part from where
+    /// it lives: the storage file or memory.
+    void MapBacking(u8* address, size_t length, int prot, size_t host_offset) {
+        std::scoped_lock lk{storage_mutex};
+        ForEachStoragePiece(host_offset, length, [&](size_t piece, size_t piece_length, bool stored) {
+            void* const ret = mmap(address + (piece - host_offset), piece_length, prot,
+                                   MAP_SHARED | MAP_FIXED, stored ? storage_fd : fd,
+                                   static_cast<off_t>(piece));
+            ASSERT_MSG(ret != MAP_FAILED, "mmap: {}", strerror(errno));
+        });
+    }
+
+    /// Every view of the backing that covers part of [offset, offset + length): its address, the
+    /// backing offset it starts at, its length and protection. Read from /proc/self/maps.
+    struct BackingView {
+        u8* address;
+        size_t host_offset;
+        size_t length;
+        int prot;
+    };
+    std::vector<BackingView> FindBackingViews(size_t offset, size_t length) const {
+        struct stat info{};
+        if (fstat(fd, &info) != 0) {
+            return {};
+        }
+        return FindStorageViews(offset, length, info.st_ino);
+    }
+    std::vector<BackingView> FindStorageViews(size_t offset, size_t length, ino_t file) const {
+        std::vector<BackingView> views;
+        std::FILE* const maps = std::fopen("/proc/self/maps", "r");
+        if (maps == nullptr) {
+            return views;
+        }
+        char line[512];
+        const size_t end = offset + length;
+        while (std::fgets(line, sizeof(line), maps)) {
+            unsigned long start = 0;
+            unsigned long stop = 0;
+            char perms[8]{};
+            unsigned long long file_offset = 0;
+            unsigned long long inode = 0;
+            if (std::sscanf(line, "%lx-%lx %7s %llx %*x:%*x %llu", &start, &stop, perms,
+                            &file_offset, &inode) != 5 ||
+                inode != static_cast<unsigned long long>(file) || perms[3] != 's') {
+                continue;
+            }
+            const size_t view_begin = static_cast<size_t>(file_offset);
+            const size_t view_end = view_begin + (stop - start);
+            const size_t first = (std::max)(view_begin, offset);
+            const size_t last = (std::min)(view_end, end);
+            if (first >= last) {
+                continue;
+            }
+            int prot = PROT_NONE;
+            prot |= perms[0] == 'r' ? PROT_READ : 0;
+            prot |= perms[1] == 'w' ? PROT_WRITE : 0;
+            prot |= perms[2] == 'x' ? PROT_EXEC : 0;
+            views.push_back({reinterpret_cast<u8*>(start) + (first - view_begin), first, last - first,
+                             prot});
+        }
+        std::fclose(maps);
+        return views;
+    }
+
+    bool OpenStorage(const std::string& directory) {
+        if (storage_fd >= 0) {
+            return true;
+        }
+        storage_fd = open(directory.c_str(), O_TMPFILE | O_RDWR | O_CLOEXEC, 0600);
+        if (storage_fd < 0) {
+            // Some file systems have no unnamed files: make a named one and remove its name.
+            std::string path = directory + "/ram_saver_XXXXXX";
+            storage_fd = mkstemp(path.data());
+            if (storage_fd >= 0) {
+                unlink(path.c_str());
+            }
+        }
+        if (storage_fd < 0 || ftruncate(storage_fd, static_cast<off_t>(backing_size)) != 0) {
+            LOG_WARNING(Common_Memory, "RAM saver: no storage file in {}: {}", directory,
+                        strerror(errno));
+            if (storage_fd >= 0) {
+                close(storage_fd);
+                storage_fd = -1;
+            }
+            return false;
+        }
+        return true;
+    }
+
+    /// Copies the data ranges of from_fd in [first, last) to to_fd at the same offsets.
+    bool CopyData(int from_fd, int to_fd, size_t first, size_t last) {
+        off_t position = static_cast<off_t>(first);
+        const off_t end = static_cast<off_t>(last);
+        while (position < end) {
+            const off_t data = lseek(from_fd, position, SEEK_DATA);
+            if (data < 0 || data >= end) {
+                break;
+            }
+            off_t hole = lseek(from_fd, data, SEEK_HOLE);
+            if (hole < 0 || hole > end) {
+                hole = end;
+            }
+            for (off_t at = data; at < hole;) {
+                // backing_base maps from_fd here, so its data reads through it.
+                const ssize_t written =
+                    pwrite(to_fd, backing_base + at, static_cast<size_t>(hole - at), at);
+                if (written <= 0) {
+                    return false;
+                }
+                at += written;
+            }
+            position = hole;
+        }
+        return true;
+    }
+
+    /// Maps to_fd at every view of from_inode that covers a range of pieces.
+    void RemapViews(const boost::icl::interval_set<size_t>& pieces, ino_t from_inode, int to_fd) {
+        if (pieces.empty()) {
+            return;
+        }
+        const auto views =
+            FindStorageViews(pieces.begin()->lower(), pieces.rbegin()->upper() - pieces.begin()->lower(),
+                             from_inode);
+        for (const BackingView& view : views) {
+            const auto window =
+                boost::icl::interval<size_t>::right_open(view.host_offset, view.host_offset + view.length);
+            for (const auto& piece : pieces & window) {
+                void* const ret = mmap(view.address + (piece.lower() - view.host_offset),
+                                       piece.upper() - piece.lower(), view.prot,
+                                       MAP_SHARED | MAP_FIXED, to_fd, static_cast<off_t>(piece.lower()));
+                ASSERT_MSG(ret != MAP_FAILED, "mmap: {}", strerror(errno));
+            }
+        }
+    }
+
+    boost::icl::interval_set<size_t> PagesOf(std::span<const std::pair<size_t, size_t>> ranges) const {
+        boost::icl::interval_set<size_t> pieces;
+        for (const auto& [offset, length] : ranges) {
+            const size_t first = Common::AlignUp(offset, host_page_size);
+            const size_t last =
+                (std::min)(Common::AlignDown(offset + length, host_page_size), backing_size);
+            if (first < last) {
+                pieces += boost::icl::interval<size_t>::right_open(first, last);
+            }
+        }
+        return pieces;
+    }
+
+    /// The slow part of a move, while the game runs: copies the ranges' data to the file. A
+    /// later MoveToStorage of the same ranges only fixes what changed meanwhile.
+    void PrepareStorage(std::span<const std::pair<size_t, size_t>> ranges,
+                        const std::string& directory) {
+        if (fd < 0 || page_states != nullptr || ranges.empty()) {
+            return;
+        }
+        boost::icl::interval_set<size_t> pieces = PagesOf(ranges);
+        {
+            std::scoped_lock lk{storage_mutex};
+            if (!OpenStorage(directory)) {
+                return;
+            }
+            pieces -= storage_ranges;
+        }
+        // Not under storage_mutex: these offsets aren't stored yet, so nothing else uses them in
+        // the file, and guest maps must not wait on storage writes.
+        for (const auto& piece : pieces) {
+            CopyData(fd, storage_fd, piece.lower(), piece.upper());
+        }
+    }
+
+    /// Makes the file match memory in [first, last): pages that changed since PrepareStorage are
+    /// written again, and pages cleared since are cleared in the file.
+    bool SyncData(size_t first, size_t last) {
+        std::vector<u8> stored(host_page_size);
+        off_t position = static_cast<off_t>(first);
+        const off_t end = static_cast<off_t>(last);
+        while (position < end) {
+            off_t data = lseek(fd, position, SEEK_DATA);
+            if (data < 0 || data > end) {
+                data = end;
+            }
+            if (data > position) {
+                fallocate(storage_fd, FALLOC_FL_PUNCH_HOLE | FALLOC_FL_KEEP_SIZE, position,
+                          data - position);
+            }
+            if (data >= end) {
+                break;
+            }
+            off_t hole = lseek(fd, data, SEEK_HOLE);
+            if (hole < 0 || hole > end) {
+                hole = end;
+            }
+            for (off_t page = data; page < hole; page += static_cast<off_t>(host_page_size)) {
+                const u8* const memory = backing_base + page;
+                if (pread(storage_fd, stored.data(), host_page_size, page) ==
+                        static_cast<ssize_t>(host_page_size) &&
+                    std::memcmp(stored.data(), memory, host_page_size) == 0) {
+                    continue;
+                }
+                if (pwrite(storage_fd, memory, host_page_size, page) !=
+                    static_cast<ssize_t>(host_page_size)) {
+                    return false;
+                }
+            }
+            position = hole;
+        }
+        return true;
+    }
+
+    size_t MoveToStorage(std::span<const std::pair<size_t, size_t>> ranges,
+                         const std::string& directory, bool prepared) {
+        if (fd < 0 || page_states != nullptr || ranges.empty()) {
+            return 0;
+        }
+        std::scoped_lock lk{storage_mutex};
+        if (!OpenStorage(directory)) {
+            return 0;
+        }
+        boost::icl::interval_set<size_t> pieces = PagesOf(ranges);
+        pieces -= storage_ranges;
+        boost::icl::interval_set<size_t> failed;
+        for (const auto& piece : pieces) {
+            const bool copied = prepared ? SyncData(piece.lower(), piece.upper())
+                                         : CopyData(fd, storage_fd, piece.lower(), piece.upper());
+            if (!copied) {
+                LOG_WARNING(Common_Memory, "RAM saver: writing to storage failed: {}",
+                            strerror(errno));
+                failed += piece;
+            }
+        }
+        for (const auto& piece : failed) {
+            fallocate(storage_fd, FALLOC_FL_PUNCH_HOLE | FALLOC_FL_KEEP_SIZE,
+                      static_cast<off_t>(piece.lower()),
+                      static_cast<off_t>(piece.upper() - piece.lower()));
+        }
+        pieces -= failed;
+        struct stat info{};
+        if (pieces.empty() || fstat(fd, &info) != 0) {
+            return 0;
+        }
+        RemapViews(pieces, info.st_ino, storage_fd);
+        storage_ranges += pieces;
+        size_t moved = 0;
+        for (const auto& piece : pieces) {
+            const size_t length = piece.upper() - piece.lower();
+            fallocate(fd, FALLOC_FL_PUNCH_HOLE | FALLOC_FL_KEEP_SIZE,
+                      static_cast<off_t>(piece.lower()), static_cast<off_t>(length));
+            // Start writing it out now, so the pages are clean and can be dropped when RAM runs low.
+            sync_file_range(storage_fd, static_cast<off64_t>(piece.lower()),
+                            static_cast<off64_t>(length), SYNC_FILE_RANGE_WRITE);
+            moved += length;
+        }
+        return moved;
+    }
+
+    std::vector<std::pair<size_t, size_t>> StoredRanges() const {
+        std::scoped_lock lk{storage_mutex};
+        std::vector<std::pair<size_t, size_t>> ranges;
+        for (const auto& range : storage_ranges) {
+            ranges.emplace_back(range.lower(), range.upper() - range.lower());
+        }
+        return ranges;
+    }
+
+    /// Takes [offset, offset + length) out of the storage file without its data, which is being
+    /// cleared: memory freed and handed out again must not write to storage.
+    void ReleaseStorage(size_t offset, size_t length) {
+        if (storage_fd < 0) {
+            return;
+        }
+        std::scoped_lock lk{storage_mutex};
+        const auto window = boost::icl::interval<size_t>::right_open(offset, offset + length);
+        if (!boost::icl::intersects(storage_ranges, window)) {
+            return;
+        }
+        boost::icl::interval_set<size_t> pieces;
+        pieces += window;
+        pieces &= storage_ranges;
+        struct stat info{};
+        if (fstat(storage_fd, &info) != 0) {
+            return;
+        }
+        RemapViews(pieces, info.st_ino, fd);
+        for (const auto& piece : pieces) {
+            fallocate(storage_fd, FALLOC_FL_PUNCH_HOLE | FALLOC_FL_KEEP_SIZE,
+                      static_cast<off_t>(piece.lower()), static_cast<off_t>(piece.upper() - piece.lower()));
+        }
+        storage_ranges -= pieces;
+    }
+
+    void MoveToMemory(size_t offset, size_t length) {
+        if (storage_fd < 0 || length == 0) {
+            return;
+        }
+        std::scoped_lock lk{storage_mutex};
+        const auto window = boost::icl::interval<size_t>::right_open(offset, offset + length);
+        for (const auto& range : storage_ranges & window) {
+            const size_t first = range.lower();
+            const size_t size = range.upper() - first;
+            // backing_base maps the file here: copy its data into the memfd before mapping it.
+            off_t position = static_cast<off_t>(first);
+            const off_t end = static_cast<off_t>(first + size);
+            while (position < end) {
+                const off_t data = lseek(storage_fd, position, SEEK_DATA);
+                if (data < 0 || data >= end) {
+                    break;
+                }
+                off_t hole = lseek(storage_fd, data, SEEK_HOLE);
+                if (hole < 0 || hole > end) {
+                    hole = end;
+                }
+                for (off_t at = data; at < hole;) {
+                    const ssize_t written =
+                        pwrite(fd, backing_base + at, static_cast<size_t>(hole - at), at);
+                    ASSERT_MSG(written > 0, "pwrite: {}", strerror(errno));
+                    at += written;
+                }
+                position = hole;
+            }
+            struct stat info{};
+            fstat(storage_fd, &info);
+            for (const BackingView& view : FindStorageViews(first, size, info.st_ino)) {
+                void* const ret = mmap(view.address, view.length, view.prot, MAP_SHARED | MAP_FIXED,
+                                       fd, static_cast<off_t>(view.host_offset));
+                ASSERT_MSG(ret != MAP_FAILED, "mmap: {}", strerror(errno));
+            }
+            fallocate(storage_fd, FALLOC_FL_PUNCH_HOLE | FALLOC_FL_KEEP_SIZE,
+                      static_cast<off_t>(first), static_cast<off_t>(size));
+        }
+        storage_ranges -= window;
     }
 #endif
 
@@ -715,7 +1084,13 @@ public:
         if (True(perms & MemoryPermission::Execute))
             prot_flags |= PROT_EXEC;
 #endif
-        int flags = (fd >= 0 ? MAP_SHARED : MAP_PRIVATE) | MAP_FIXED;
+#ifdef __linux__
+        if (fd >= 0) {
+            MapBacking(virtual_base + virtual_offset, length, prot_flags, host_offset);
+            return;
+        }
+#endif
+        const int flags = (fd >= 0 ? MAP_SHARED : MAP_PRIVATE) | MAP_FIXED;
         void* ret = mmap(virtual_base + virtual_offset, length, prot_flags, flags, fd, host_offset);
         ASSERT_MSG(ret != MAP_FAILED, "mmap: {} {}", strerror(errno), fd);
     }
@@ -815,6 +1190,20 @@ public:
             }
             position = hole;
         }
+        std::scoped_lock lk{storage_mutex};
+        for (const auto& range : storage_ranges) {
+            const size_t first = range.lower() / page;
+            const size_t last = (std::min)(states.size(), range.upper() / page);
+            if (last <= first) {
+                continue;
+            }
+            resident.resize(last - first);
+            const bool known = mincore(backing_base + first * page, (last - first) * page,
+                                       resident.data()) == 0;
+            for (size_t i = first; i < last; ++i) {
+                states[i] = known && (resident[i - first] & 1) != 0 ? 2 : 3;
+            }
+        }
         return states;
     }
 #endif
@@ -843,6 +1232,10 @@ private:
             ASSERT_MSG(ret == 0, "munmap failed: {}", strerror(errno));
         }
 
+        if (storage_fd != -1) {
+            close(storage_fd);
+            storage_fd = -1;
+        }
         if (fd != -1) {
             int ret = close(fd);
             ASSERT_MSG(ret == 0, "close failed: {}", strerror(errno));
@@ -964,6 +1357,9 @@ private:
     }
 
     int fd{-1}; // memfd file descriptor, -1 is the error value of memfd_create
+    int storage_fd{-1}; ///< RAM saver: an unnamed file in storage holding parts of the backing
+    boost::icl::interval_set<size_t> storage_ranges; ///< Backing offsets kept in storage_fd
+    mutable std::mutex storage_mutex;
     FreeRegionManager free_manager{};
     size_t host_page_size{PageAlignment};
     u32* page_states{};
@@ -1090,6 +1486,57 @@ void HostMemory::Protect(size_t virtual_offset, size_t length, MemoryPermission 
 #endif
 }
 
+std::vector<std::pair<size_t, size_t>> HostMemory::StoredRanges() const {
+#if defined(__linux__) && !(defined(__OPENORBIS__) || defined(__managarm__))
+    if (impl) {
+        return impl->StoredRanges();
+    }
+#endif
+    return {};
+}
+
+namespace {
+std::mutex storage_directory_mutex;
+std::string storage_directory;
+} // namespace
+
+void HostMemory::SetStorageDirectory(std::string directory) {
+    std::scoped_lock lk{storage_directory_mutex};
+    storage_directory = std::move(directory);
+}
+
+std::string HostMemory::StorageDirectory() {
+    std::scoped_lock lk{storage_directory_mutex};
+    return storage_directory;
+}
+
+size_t HostMemory::MoveToStorage(std::span<const std::pair<size_t, size_t>> ranges,
+                                 const std::string& directory, bool prepared) {
+#if defined(__linux__) && !(defined(__OPENORBIS__) || defined(__managarm__))
+    if (impl) {
+        return impl->MoveToStorage(ranges, directory, prepared);
+    }
+#endif
+    return 0;
+}
+
+void HostMemory::PrepareStorage(std::span<const std::pair<size_t, size_t>> ranges,
+                                const std::string& directory) {
+#if defined(__linux__) && !(defined(__OPENORBIS__) || defined(__managarm__))
+    if (impl) {
+        impl->PrepareStorage(ranges, directory);
+    }
+#endif
+}
+
+void HostMemory::MoveToMemory(size_t physical_offset, size_t length) {
+#if defined(__linux__) && !(defined(__OPENORBIS__) || defined(__managarm__))
+    if (impl) {
+        impl->MoveToMemory(physical_offset, length);
+    }
+#endif
+}
+
 std::vector<u8> HostMemory::BackingPageStates() const {
 #if defined(__linux__) && !(defined(__OPENORBIS__) || defined(__managarm__))
     if (impl) {
@@ -1131,6 +1578,11 @@ void HostMemory::ClearBackingRegion(size_t physical_offset, size_t length, u32 f
         return;
     }
     MarkUsed(physical_offset, length);
+#if defined(__linux__) && !(defined(__OPENORBIS__) || defined(__managarm__))
+    if (impl) {
+        impl->ReleaseStorage(physical_offset, length);
+    }
+#endif
     if (fill_value != 0) {
         std::memset(backing_base + physical_offset, fill_value, length);
         MarkDirty(physical_offset, length);

@@ -9,6 +9,8 @@
 #include <atomic>
 #include <memory>
 #include <optional>
+#include <span>
+#include <string>
 #include <vector>
 #include "common/common_funcs.h"
 #include "common/common_types.h"
@@ -63,8 +65,33 @@ public:
     /// it needs RAM. The contents stay; using the pages brings them back.
     void HintCold(size_t physical_offset, size_t length,
                   std::optional<size_t> virtual_offset) const;
+    /// RAM saver: keeps these (physical offset, length) ranges of the backing in an unnamed file in
+    /// directory instead of RAM, so the OS can drop their pages and read them back rather than
+    /// compress them into swap. Every view of a range moves with its data. Call it while nothing
+    /// writes to the ranges. Returns the bytes moved; 0 where the platform or the file can't.
+    /// Clearing a range takes it back into memory.
+    /// With prepared, PrepareStorage already copied the ranges and only what changed since is
+    /// written, so the call is short enough to make with the guest paused.
+    size_t MoveToStorage(std::span<const std::pair<size_t, size_t>> ranges,
+                         const std::string& directory, bool prepared = false);
+
+    /// Copies the ranges' data to the storage file without moving them, while the guest runs.
+    void PrepareStorage(std::span<const std::pair<size_t, size_t>> ranges,
+                        const std::string& directory);
+
+    /// The (physical offset, length) ranges MoveToStorage holds in storage now.
+    [[nodiscard]] std::vector<std::pair<size_t, size_t>> StoredRanges() const;
+
+    /// Where the frontend wants MoveToStorage's file: on Android the app's internal storage, as
+    /// shared storage (Android/data) can't hold an unnamed file. Empty when not set.
+    static void SetStorageDirectory(std::string directory);
+    static std::string StorageDirectory();
+
+    /// Brings a range moved to storage back into memory, with its data.
+    void MoveToMemory(size_t physical_offset, size_t length);
+
     /// Per backing page of the host's page size: 0 holds nothing, 1 holds data that is out of RAM
-    /// (swapped), 2 is in RAM. Empty where the platform can't tell. Reads the whole backing: for
+    /// (swapped), 2 is in RAM, 3 is in the storage file and out of RAM. Empty where the platform can't tell. Reads the whole backing: for
     /// occasional diagnostics.
     [[nodiscard]] std::vector<u8> BackingPageStates() const;
     /// Pages the kernel hands out (cleared or not).

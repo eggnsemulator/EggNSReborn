@@ -30,6 +30,7 @@
 #include <android/api-level.h>
 #include <android/native_window_jni.h>
 #include <common/fs/fs.h>
+#include "common/host_memory.h"
 #include <core/file_sys/patch_manager.h>
 #include <core/file_sys/savedata_factory.h>
 #include <core/loader/nro.h>
@@ -830,6 +831,18 @@ void JNICALL Java_org_yuzu_yuzu_1emu_NativeLibrary_initializeGpuDriver(JNIEnv* e
         if (ir3_debug) LOG_INFO(Frontend, "[Freedreno]   IR3_SHADER_DEBUG={}", ir3_debug);
         if (fd_rd_dump) LOG_INFO(Frontend, "[Freedreno]   FD_RD_DUMP={}", fd_rd_dump);
         if (tu_breadcrumbs) LOG_INFO(Frontend, "[Freedreno]   TU_BREADCRUMBS={}", tu_breadcrumbs);
+    }
+
+    // The driver directory is <filesDir>/gpu_driver/; memory kept in storage goes to a file in
+    // internal storage next to it: Android/data can't hold one.
+    {
+        std::string files_dir = Common::Android::GetJString(env, custom_driver_dir);
+        while (!files_dir.empty() && files_dir.back() == '/') {
+            files_dir.pop_back();
+        }
+        if (const auto slash = files_dir.rfind('/'); slash != std::string::npos) {
+            Common::HostMemory::SetStorageDirectory(files_dir.substr(0, slash));
+        }
     }
 
     EmulationSession::GetInstance().InitializeGpuDriver(

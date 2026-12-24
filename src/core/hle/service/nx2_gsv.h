@@ -32,8 +32,11 @@
 #include "common/alignment.h"
 #include "common/div_ceil.h"
 #include "common/dkb_frame_trace.h"
+#include "common/fs/fs.h"
+#include "common/fs/path_util.h"
 #include "common/game_presets.h"
 #include "common/memory_breakdown.h"
+#include "common/memory_detect.h"
 #include "common/settings.h"
 #include "common/thread.h"
 #include "core/core.h"
@@ -527,6 +530,9 @@ private:
             if (size >= (u64{1} << 20)) {
                 LOG_INFO(Service, "nx2:gpu 101 pool [{:#x}, {:#x}] {} MiB, flags {:#x} {:#x}",
                          start, last, size >> 20, b[6], b[7]);
+            }
+            if (size >= (u64{16} << 20)) {
+                MovePoolToStorage(start, size);
             }
             if (++m_registrations % 64 == 0) {
                 std::string totals;
@@ -1556,6 +1562,58 @@ private:
             }
         }
     }};
+    // On phones with 12 GB or less, a GPU pool of 16 MiB or more lives in a file in storage from
+    // its creation (while still empty, its creator waiting on this call): Android keeps the parts
+    // in use cached in RAM and drops the rest when RAM runs short, reading them back when needed,
+    // instead of closing the game. Large pools hold textures, models and shader code, written once
+    // and read often; small ones hold per-frame data and stay in RAM, so storage isn't rewritten
+    // every frame.
+    void MovePoolToStorage(u64 start, u64 size) {
+        if (!m_pools_to_storage) {
+            return;
+        }
+        auto& memory = system.ApplicationMemory();
+        auto& backing = system.DeviceMemory().buffer;
+        const u8* const base = backing.BackingBasePointer();
+        std::vector<std::pair<size_t, size_t>> runs;
+        for (u64 address = start; address < start + size; address += 4096) {
+            const u8* const pointer = memory.GetPointerSilent(address);
+            if (pointer == nullptr || pointer < base) {
+                continue;
+            }
+            const size_t physical = static_cast<size_t>(pointer - base);
+            if (!runs.empty() && runs.back().first + runs.back().second == physical) {
+                runs.back().second += 4096;
+            } else {
+                runs.emplace_back(physical, 4096);
+            }
+        }
+        if (m_storage_directory.empty()) {
+            m_storage_directory = Common::HostMemory::StorageDirectory();
+            if (m_storage_directory.empty()) {
+                m_storage_directory =
+                    Common::FS::GetEdenPathString(Common::FS::EdenPath::CacheDir);
+                Common::FS::CreateDirs(m_storage_directory);
+            }
+        }
+        const auto begin = std::chrono::steady_clock::now();
+        const size_t moved = backing.MoveToStorage(runs, m_storage_directory);
+        m_pool_bytes_stored += moved;
+        LOG_INFO(Service,
+                 "nx2:gpu RAM saver: GPU pool [{:#x}, +{} MiB] created in storage ({} MiB moved in "
+                 "{} ms, {} MiB of pools in storage in all)",
+                 start, size >> 20, moved >> 20,
+                 std::chrono::duration_cast<std::chrono::milliseconds>(
+                     std::chrono::steady_clock::now() - begin)
+                     .count(),
+                 m_pool_bytes_stored >> 20);
+    }
+    const bool m_pools_to_storage = [] {
+        const u64 total = Common::GetMemInfo().TotalPhysicalMemory;
+        return total != 0 && total <= (u64{12} << 30);
+    }();
+    std::string m_storage_directory;
+    u64 m_pool_bytes_stored{};
 };
 
 inline bool Nx2VideoTraceEnabled() {
@@ -2020,36 +2078,7 @@ private:
                 m_stats.hitches += frame > 100'000 ? 1 : 0;
             }
             m_stats.last_present = entered;
-            // Every 10 s as well: in a slow scene 600 presents take minutes, and Android ends
-            // the app without a log line when memory runs out.
-            ++m_presents_since_memory_log;
-            if (entered - m_last_memory_log >= std::chrono::seconds{10}) {
-                const double seconds =
-                    std::chrono::duration<double>(entered - m_last_memory_log).count();
-                m_last_memory_log = entered;
-                const auto [rss_mib, available_mib] = ProcessMemoryMiB();
-                LOG_INFO(Service,
-                         "nx2:vi2 memory: app {} MiB (with what Android swapped out), "
-                         "phone has {} MiB available; {:.1f} frames per second",
-                         rss_mib, available_mib,
-                         seconds < 60.0 ? m_presents_since_memory_log / seconds : 0.0);
-                m_presents_since_memory_log = 0;
-                // Every 30 s, where that memory is, on a thread of its own (smaps takes tens of ms).
-                if (++m_memory_logs % 3 == 1 && !m_breakdown_running->exchange(true)) {
-                    LogConsoleRamSplit();
-                    std::thread([running = m_breakdown_running] {
-                        const std::string breakdown = Common::DescribeProcessMemory();
-                        if (!breakdown.empty()) {
-                            LOG_INFO(Service, "nx2:vi2 memory by kind: {}", breakdown);
-                        }
-                        const std::string threads = Common::DescribeBusyThreads();
-                        if (!threads.empty()) {
-                            LOG_INFO(Service, "nx2:vi2 threads over the last 30 s: {}", threads);
-                        }
-                        running->store(false);
-                    }).detach();
-                }
-            }
+            m_presents_since_memory_log.fetch_add(1, std::memory_order_relaxed);
             if (++m_stats.presents == 600) {
                 const auto [rss_mib, available_mib] = ProcessMemoryMiB();
                 LOG_INFO(Service,
@@ -2071,6 +2100,7 @@ private:
     // The console's RAM split into pages the game has mapped for its GPU (texture, shader and
     // buffer pools) and pages only its CPU uses, each in RAM or swapped out. Tells how much a
     // storage-backed RAM saver for GPU pools could free. A few tens of ms every 30 s.
+
     void LogConsoleRamSplit() {
         const auto states = system.DeviceMemory().buffer.BackingPageStates();
         if (states.empty()) {
@@ -2079,7 +2109,7 @@ private:
         const auto& gpu_memory = system.Host1x().MemoryManager();
         const size_t host_page = static_cast<size_t>(sysconf(_SC_PAGESIZE));
         const size_t small_pages = (std::max)(host_page / 4096, size_t{1});
-        std::array<std::array<u64, 3>, 2> pages{}; // [gpu mapped][state]
+        std::array<std::array<u64, 4>, 2> pages{}; // [gpu mapped][state]
         for (size_t page = 0; page < states.size(); ++page) {
             if (states[page] == 0) {
                 continue;
@@ -2092,9 +2122,10 @@ private:
         }
         const auto mib = [host_page](u64 count) { return count * host_page >> 20; };
         LOG_INFO(Service,
-                 "nx2:vi2 console RAM: GPU pools {} MiB in RAM, {} MiB swapped; CPU only {} MiB "
-                 "in RAM, {} MiB swapped",
-                 mib(pages[1][2]), mib(pages[1][1]), mib(pages[0][2]), mib(pages[0][1]));
+                 "nx2:vi2 console RAM: GPU pools {} MiB in RAM, {} MiB swapped, {} MiB in storage "
+                 "only; CPU only {} MiB in RAM, {} MiB swapped, {} MiB in storage only",
+                 mib(pages[1][2]), mib(pages[1][1]), mib(pages[1][3]), mib(pages[0][2]),
+                 mib(pages[0][1]), mib(pages[0][3]));
     }
 
     // Resident memory of this process and memory the phone still has available, in MiB, or -1
@@ -2152,11 +2183,7 @@ private:
     // Eden's GPU thread has processed the frame. Otherwise the game laps the GPU thread and
     // rewrites command memory it hasn't read yet.
     u32 m_wait_timeouts{};
-    std::chrono::steady_clock::time_point m_last_memory_log{};
-    u64 m_memory_logs{};
-    u64 m_presents_since_memory_log{};
-    std::shared_ptr<std::atomic<bool>> m_breakdown_running{
-        std::make_shared<std::atomic<bool>>()};
+    std::atomic<u64> m_presents_since_memory_log{};
     struct PresentStats {
         long long frame_us{}, fence_us{}, composite_us{}, pace_us{}, max_fence_us{};
         long long max_frame_us{}, hitches{};
@@ -2835,6 +2862,52 @@ private:
     std::array<std::optional<u64>, 15> m_recorded_ticks{}; ///< 53's recorders, by present word 18
     u64 m_shown_layout{}; // image and crop size last logged
     std::shared_ptr<std::atomic<bool>> m_capture_pending = std::make_shared<std::atomic<bool>>(false);
+
+    // Memory every 10 s and where it is every 30 s, on a thread of their own: during a load a game
+    // can present nothing for a minute, and Android ends the app without a log line when memory
+    // runs out. Last member, so it stops before the rest goes.
+    std::jthread m_memory_reporter{[this](std::stop_token stop) {
+        static std::atomic<bool> running{};
+        if (running.exchange(true)) {
+            return; // another vi2 session reports already
+        }
+        Common::SetCurrentThreadName("nx2:MemReport");
+        struct Done {
+            ~Done() { running = false; }
+        } done;
+        std::mutex mutex;
+        std::condition_variable_any wake;
+        auto last = std::chrono::steady_clock::now();
+        for (u64 reports = 0;; ++reports) {
+            {
+                std::unique_lock lock{mutex};
+                wake.wait_for(lock, stop, std::chrono::seconds{10}, [] { return false; });
+                if (stop.stop_requested()) {
+                    return;
+                }
+            }
+            const auto now = std::chrono::steady_clock::now();
+            const double seconds = std::chrono::duration<double>(now - last).count();
+            last = now;
+            const auto [rss_mib, available_mib] = ProcessMemoryMiB();
+            LOG_INFO(Service,
+                     "nx2:vi2 memory: app {} MiB (with what Android swapped out), phone has {} MiB "
+                     "available; {:.1f} frames per second",
+                     rss_mib, available_mib,
+                     m_presents_since_memory_log.exchange(0) / (std::max)(seconds, 1.0));
+            if (reports % 3 == 0) {
+                LogConsoleRamSplit();
+                const std::string breakdown = Common::DescribeProcessMemory();
+                if (!breakdown.empty()) {
+                    LOG_INFO(Service, "nx2:vi2 memory by kind: {}", breakdown);
+                }
+                const std::string threads = Common::DescribeBusyThreads();
+                if (!threads.empty()) {
+                    LOG_INFO(Service, "nx2:vi2 threads over the last 30 s: {}", threads);
+                }
+            }
+        }
+    }};
 };
 
 // True the first time a Switch 2 video command is seen, so each one is logged once in full and new
