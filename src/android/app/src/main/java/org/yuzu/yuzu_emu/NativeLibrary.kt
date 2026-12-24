@@ -466,6 +466,9 @@ object NativeLibrary {
      */
     external fun logDeviceInfo()
 
+    /** Writes [message] to the log file (Frontend, info). */
+    external fun logFrontend(message: String)
+
     /**
      * Submits inline keyboard text. Called on input for buttons that result text.
      * @param text Text to submit to the inline software keyboard implementation.

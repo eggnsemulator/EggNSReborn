@@ -13,6 +13,7 @@ import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import java.io.File
+import org.yuzu.yuzu_emu.NativeLibrary
 import org.yuzu.yuzu_emu.BuildConfig
 import org.yuzu.yuzu_emu.R
 
@@ -166,6 +167,24 @@ object CrashReporter {
             ApplicationExitInfo.REASON_PERMISSION_CHANGE -> false
             else -> true
         }
+
+    /**
+     * Writes how the app's last three processes ended to the log file, whatever the reason, at
+     * each start: the log of a session Android ended stops without a word, and its reason is only
+     * known from the next start.
+     */
+    fun logRecentExits(context: Context) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            return
+        }
+        try {
+            val manager = context.getSystemService(ActivityManager::class.java) ?: return
+            manager.getHistoricalProcessExitReasons(context.packageName, 0, 3).forEach { exit ->
+                describeExit(exit).lines().forEach { NativeLibrary.logFrontend("Previous exit: $it") }
+            }
+        } catch (_: Exception) {
+        }
+    }
 
     private fun describeExit(info: ApplicationExitInfo): String {
         val reason = when (info.reason) {
