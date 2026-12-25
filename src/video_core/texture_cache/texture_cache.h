@@ -253,7 +253,35 @@ void TextureCache<P>::ReleaseDeletedImages() {
 }
 
 template <class P>
+void TextureCache<P>::OfferStorageCandidates() {
+    // RAM saver: texture data uploaded in the last 20 s and not uploaded again in these 20 s is
+    // data the game stopped rewriting; offer it for a move to storage (the GPU session moves it
+    // only while the phone is short of RAM). Data uploaded again and again (video frames,
+    // streamed buffers) stays in memory, so storage isn't rewritten. By the clock, so it also
+    // runs during long frames such as loads.
+    const auto now = std::chrono::steady_clock::now();
+    if (now - last_storage_offer < std::chrono::seconds{20}) {
+        return;
+    }
+    last_storage_offer = now;
+    std::sort(storage_candidates.begin(), storage_candidates.end());
+    auto current = storage_candidates.begin();
+    for (const auto& [address, size] : previous_storage_candidates) {
+        while (current != storage_candidates.end() &&
+               current->first + current->second <= address) {
+            ++current;
+        }
+        if (current == storage_candidates.end() || current->first >= address + size) {
+            device_memory.OfferForStorage(address, size);
+        }
+    }
+    previous_storage_candidates = std::move(storage_candidates);
+    storage_candidates.clear();
+}
+
+template <class P>
 void TextureCache<P>::CollectWithinFrame() {
+    OfferStorageCandidates();
     // Between frames the collector keeps the images of the last 10 frames, but one frame can last
     // a minute while a game loads (Ocarina of Time on a 12 GB phone: images from 0.6 to 3.0 GB in
     // one frame, over the 2.0 GB threshold, and Android closed the app). Past the critical
@@ -316,8 +344,9 @@ void TextureCache<P>::RunGarbageCollector(bool out_of_memory, bool within_frame)
         bool sparse;
     };
     std::vector<PendingDownload> downloads;
-    const auto CanEvict = [this, &high_priority_mode, &aggressive_mode,
-                           &evict_old_costly](ImageId image_id, bool* out_must_download = nullptr) {
+    const auto CanEvict = [this, &high_priority_mode, &aggressive_mode, &evict_old_costly,
+                           within_frame, out_of_memory](ImageId image_id,
+                                                        bool* out_must_download = nullptr) {
         const auto& image = slot_images[image_id];
         if (True(image.flags & ImageFlagBits::IsDecoding)) {
             return false;
@@ -330,6 +359,12 @@ void TextureCache<P>::RunGarbageCollector(bool out_of_memory, bool within_frame)
         if ((!aggressive_mode && !evict_old_costly &&
              True(image.flags & ImageFlagBits::CostlyLoad)) ||
             (!high_priority_mode && must_download)) {
+            return false;
+        }
+        // Collections within a long frame (loads) leave images the GPU drew: evicting them copies
+        // each back to guest memory through download staging buffers, which piled up to ~250 MiB
+        // and pulled the game's memory back into RAM. Kept until the frame ends, or memory runs out.
+        if (within_frame && must_download && !out_of_memory) {
             return false;
         }
         return true;
@@ -827,6 +862,7 @@ void TextureCache<P>::TickFrame() {
         }
         uploaded_ranges.clear();
     }
+    OfferStorageCandidates();
 
     runtime.TickFrame();
     ++frame_tick;
@@ -2563,9 +2599,11 @@ void TextureCache<P>::RefreshContents(Image& image, ImageId image_id) {
             // Non-contiguous: each mapped piece (title 1 maps its own memory into these).
             ForEachSparseSegment(image, [&](GPUVAddr, DAddr address, size_t size) {
                 uploaded_ranges.emplace_back(address, size);
+                storage_candidates.emplace_back(address, size);
             });
         } else {
             uploaded_ranges.emplace_back(image.cpu_addr, image.guest_size_bytes);
+            storage_candidates.emplace_back(image.cpu_addr, image.guest_size_bytes);
         }
     }
 }

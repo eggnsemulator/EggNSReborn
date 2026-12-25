@@ -25,6 +25,8 @@
 #include <mutex>
 #include <utility>
 #include <vector>
+
+#include <boost/icl/interval_set.hpp>
 #if defined(__linux__) || defined(__ANDROID__)
 #include <unistd.h>
 #endif
@@ -1614,6 +1616,121 @@ private:
     }();
     std::string m_storage_directory;
     u64 m_pool_bytes_stored{};
+
+    // RAM saver: texture data the GPU has its own copy of and the game stopped rewriting (offered
+    // by the texture cache) moves to a file in storage while the phone is short of RAM, so Android
+    // can drop it and read it back instead of compressing it into swap, which slowed Ocarina of
+    // Time on 12 GB phones to a black screen. Each 64 MiB is copied while the game runs, then the
+    // game is paused only to rewrite what changed and switch the memory over.
+    void RunRamSaver(std::stop_token stop) {
+        auto& gpu_memory = system.Host1x().MemoryManager();
+        auto& backing = system.DeviceMemory().buffer;
+        std::string directory = Common::HostMemory::StorageDirectory();
+        if (directory.empty()) {
+            directory = Common::FS::GetEdenPathString(Common::FS::EdenPath::CacheDir);
+            Common::FS::CreateDirs(directory);
+        }
+        LOG_INFO(Service, "nx2:gpu RAM saver: storage file in {}", directory);
+        boost::icl::interval_set<size_t> pending;
+        u64 moved_total = 0;
+        while (!stop.stop_requested()) {
+            for (int i = 0; i < 2 && !stop.stop_requested(); ++i) {
+                std::this_thread::sleep_for(std::chrono::seconds{1});
+            }
+            for (const auto& [offset, length] : gpu_memory.TakeStorageOffers()) {
+                pending += boost::icl::interval<size_t>::right_open(offset, offset + length);
+            }
+            if (stop.stop_requested()) {
+                return;
+            }
+            const u64 total = Common::GetMemInfo().TotalPhysicalMemory;
+            const u64 available = Common::GetAvailablePhysicalMemory();
+            const u64 reserve =
+                (std::max)(total <= (u64{12} << 30) ? total / 6 : total / 32, u64{512} << 20);
+            // Only below the reserve (on 12 GB phones 2 GB: Samsung's memory killer closed the
+            // game with 1.3-1.5 GB still available), and no longer the pages Android already swapped out: those
+            // cost only their compressed size in RAM, and moving them read them back from swap
+            // while the game was paused (Ocarina of Time on a Galaxy S25 Ultra: pauses of 1.6 to
+            // 6.3 s for 180-256 MiB, during play).
+            if (total == 0 || available == 0 || available >= reserve) {
+                continue;
+            }
+            // Offers for memory already in storage would pause the game to move nothing.
+            for (const auto& [offset, length] : backing.StoredRanges()) {
+                pending -= boost::icl::interval<size_t>::right_open(offset, offset + length);
+            }
+            if (pending.empty()) {
+                continue;
+            }
+            std::vector<std::pair<size_t, size_t>> chunk;
+            size_t chunk_bytes = 0;
+            u64 moved = 0;
+            u64 paused_us = 0;
+            u64 stall_us = 0;
+            const auto move_chunk = [&] {
+                // Copy while the game runs (reading swapped pages and writing storage take
+                // seconds), then pause only to write what changed meanwhile and switch the views.
+                backing.PrepareStorage(chunk, directory);
+                const auto begin = std::chrono::steady_clock::now();
+                {
+                    auto lock = system.StallApplication();
+                    stall_us += static_cast<u64>(
+                        std::chrono::duration_cast<std::chrono::microseconds>(
+                            std::chrono::steady_clock::now() - begin)
+                            .count());
+                    moved += backing.MoveToStorage(chunk, directory, true);
+                    system.UnstallApplication();
+                }
+                paused_us += static_cast<u64>(std::chrono::duration_cast<std::chrono::microseconds>(
+                                                  std::chrono::steady_clock::now() - begin)
+                                                  .count());
+                chunk.clear();
+                chunk_bytes = 0;
+            };
+            // At most 64 MiB per 2 s, so the pauses stay short and spread out.
+            boost::icl::interval_set<size_t> taken;
+            size_t taken_bytes = 0;
+            for (const auto& range : pending) {
+                for (size_t first = range.lower();
+                     first < range.upper() && taken_bytes < (size_t{64} << 20);) {
+                    const size_t length =
+                        (std::min)(range.upper() - first, (size_t{64} << 20) - chunk_bytes);
+                    chunk.emplace_back(first, length);
+                    taken += boost::icl::interval<size_t>::right_open(first, first + length);
+                    chunk_bytes += length;
+                    taken_bytes += length;
+                    first += length;
+                    if (chunk_bytes >= (size_t{64} << 20)) {
+                        move_chunk();
+                        if (stop.stop_requested()) {
+                            return;
+                        }
+                    }
+                }
+                if (taken_bytes >= (size_t{64} << 20)) {
+                    break;
+                }
+            }
+            if (!chunk.empty()) {
+                move_chunk();
+            }
+            pending -= taken;
+            moved_total += moved;
+            if (moved != 0) {
+                LOG_INFO(Service,
+                         "nx2:gpu RAM saver: moved {} MiB of GPU pool data to storage ({} MiB in "
+                         "all), the game paused {} ms in all ({} ms of it waiting for the game to "
+                         "stop); the phone had {} MiB available",
+                         moved >> 20, moved_total >> 20, paused_us / 1000, stall_us / 1000,
+                         available >> 20);
+            }
+        }
+    }
+    std::jthread m_ram_saver_thread{[this](std::stop_token stop) {
+        Common::SetCurrentThreadName("nx2:RamSaver");
+        Common::SetCurrentThreadPriority(Common::ThreadPriority::Low);
+        RunRamSaver(stop);
+    }};
 };
 
 inline bool Nx2VideoTraceEnabled() {
