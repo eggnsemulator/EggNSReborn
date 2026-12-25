@@ -221,13 +221,26 @@ void TextureCache<P>::ApplyPhoneRamLimit([[maybe_unused]] bool check_ram) {
                 // the console's memory, which let the cache grow back each time.
                 cap = (std::min)(cap, total / 20 * 3);
             }
+            // The figure compared is all of the device's memory, buffers and staging included,
+            // and this collector frees only images. Leave the images 1.25 GiB above the rest:
+            // with ~1 GiB of buffers, a 1.7 GiB limit left Ocarina of Time ~0.5 GiB of images,
+            // and it evicted and uploaded textures again all the time (0.2 fps loads).
+            u64 image_bytes = 0;
+            for (const auto [image_id, image] : slot_images) {
+                if (True(image->flags & ImageFlagBits::Registered)) {
+                    image_bytes += ImageMemoryBytes(*image);
+                }
+            }
+            const u64 other_bytes = total_used_memory - (std::min)(total_used_memory, image_bytes);
+            cap = (std::max)(cap, other_bytes + 1280_MiB);
             cap = (std::max)(cap, u64{512_MiB});
             const u64 change = cap > phone_ram_cap ? cap - phone_ram_cap : phone_ram_cap - cap;
             if (change >= 256_MiB && cap < phone_base_critical) {
                 LOG_INFO(HW_GPU,
-                         "Texture cache: phone RAM limit {} MiB ({} MiB in use, {} MiB of RAM "
-                         "available, {} MiB kept free)",
-                         cap >> 20, total_used_memory >> 20, available >> 20, reserve >> 20);
+                         "Texture cache: phone RAM limit {} MiB ({} MiB in use, {} MiB of it "
+                         "images; {} MiB of RAM available, {} MiB kept free)",
+                         cap >> 20, total_used_memory >> 20, image_bytes >> 20, available >> 20,
+                         reserve >> 20);
             }
             phone_ram_cap = cap;
         }
