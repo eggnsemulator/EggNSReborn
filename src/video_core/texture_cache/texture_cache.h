@@ -208,10 +208,19 @@ void TextureCache<P>::ApplyPhoneRamLimit([[maybe_unused]] bool check_ram) {
         const u64 total = Common::GetMemInfo().TotalPhysicalMemory;
         const u64 available = Common::GetAvailablePhysicalMemory();
         if (total != 0 && available != 0) {
-            const u64 reserve = (std::max)(total <= 12_GiB ? total / 12 : total / 32, u64{512_MiB});
+            // 12 GB phones keep 1/6 free (~1.9 GiB): Samsung's memory killer closed Ocarina of
+            // Time with 1.2-1.5 GB still available, while the cache held 2.3-2.7 GB and the limit
+            // (use plus what was free above 1/12) never came below the budget's 2.4 GB.
+            const bool small_phone = total <= 12_GiB;
+            const u64 reserve = (std::max)(small_phone ? total / 6 : total / 32, u64{512_MiB});
             u64 cap = available >= reserve
                           ? total_used_memory + (available - reserve)
                           : total_used_memory - (std::min)(total_used_memory, (reserve - available) / 2);
+            if (small_phone) {
+                // And never past 3/20 of the RAM (~1.7 GiB): free RAM rises as Android swaps out
+                // the console's memory, which let the cache grow back each time.
+                cap = (std::min)(cap, total / 20 * 3);
+            }
             cap = (std::max)(cap, u64{512_MiB});
             const u64 change = cap > phone_ram_cap ? cap - phone_ram_cap : phone_ram_cap - cap;
             if (change >= 256_MiB && cap < phone_base_critical) {
