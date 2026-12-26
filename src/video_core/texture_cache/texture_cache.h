@@ -342,6 +342,14 @@ void TextureCache<P>::RunGarbageCollector(bool out_of_memory, bool within_frame)
     // and drew most of them again soon after.
     static constexpr u64 GPU_WRITTEN_MIN_AGE = 120;
     bool evict_gpu_written = out_of_memory;
+#ifdef __ANDROID__
+    // Except far past the critical threshold: an area load draws only a few frames, so the
+    // previous area's render targets never got 120 frames old and stayed. Ocarina of Time's device
+    // memory rose from 0.6 to 3.2 GB in 15 s of loading on a 12 GB phone, and the app was killed.
+    if (!within_frame && total_used_memory > critical_memory + 256_MiB) {
+        evict_gpu_written = true;
+    }
+#endif
     u64 ticks_to_destroy = 0;
     size_t num_iterations = 0;
     const auto Configure = [&](bool allow_aggressive) {

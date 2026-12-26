@@ -179,7 +179,7 @@ object CrashReporter {
         }
         try {
             val manager = context.getSystemService(ActivityManager::class.java) ?: return
-            manager.getHistoricalProcessExitReasons(context.packageName, 0, 3).forEach { exit ->
+            manager.getHistoricalProcessExitReasons(context.packageName, 0, 8).forEach { exit ->
                 describeExit(exit).lines().forEach { NativeLibrary.logFrontend("Previous exit: $it") }
             }
         } catch (_: Exception) {
