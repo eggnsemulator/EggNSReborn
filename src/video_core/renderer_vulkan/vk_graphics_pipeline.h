@@ -299,6 +299,9 @@ public:
     }
 
     /// The GPU thread gave up waiting for this build (see PipelineCache::BuiltPipeline).
+    [[nodiscard]] bool BuildStarted() const noexcept {
+        return build->Started();
+    }
     [[nodiscard]] bool BuildAbandoned() const noexcept {
         return build_abandoned.load(std::memory_order_relaxed);
     }

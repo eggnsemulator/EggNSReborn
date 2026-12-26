@@ -539,6 +539,7 @@ PipelineCache::PipelineCache(Tegra::MaxwellDeviceMemoryManager& device_memory_,
                                                                      : GetTotalPipelineWorkers()},
       emission_budget{num_pipeline_workers},
       workers(num_pipeline_workers, "VkPipelineBuilder", {}, Common::ThreadPlacement::Background),
+      mesh_workers(1, "VkMeshPipelineBuilder", {}, Common::ThreadPlacement::Background),
       serialization_thread(1, "VkPipelineSerialization", {}, Common::ThreadPlacement::Background),
       background_pipelines{64, 16 * 1024 * 1024, device.HasBrokenParallelShaderCompiling()} {
     const auto& float_control{device.FloatControlProperties()};
@@ -575,6 +576,10 @@ PipelineCache::PipelineCache(Tegra::MaxwellDeviceMemoryManager& device_memory_,
             device.IsUniformAndStorageBuffer16BitAccessSupported(),
         .support_storage_buffer_16bit = device.IsStorageBuffer16BitAccessSupported(),
         .support_int64 = device.IsShaderInt64Supported(),
+        // Adreno compilers (Qualcomm's and Turnip) take seconds to minutes on shaders that test
+        // global addresses against many storage buffers in every access (see the profile flag).
+        .compact_global_memory = driver_id == VK_DRIVER_ID_QUALCOMM_PROPRIETARY ||
+                                 driver_id == VK_DRIVER_ID_MESA_TURNIP,
         .support_vertex_instance_id = false,
         .support_float_controls = device.IsKhrShaderFloatControlsSupported(),
         .support_separate_denorm_behavior =
@@ -827,6 +832,7 @@ PipelineCache::~PipelineCache() {
     serialization_stop.request_stop();
     background_pipelines.Stop();
     workers.WaitForRequests();
+    mesh_workers.WaitForRequests();
     serialization_thread.WaitForRequests();
     SaveUsedPipelines();
     if (use_vulkan_pipeline_cache && !vulkan_pipeline_cache_filename.empty()) {
@@ -1809,15 +1815,34 @@ GraphicsPipeline* PipelineCache::BuiltPipeline(GraphicsPipeline* pipeline) noexc
         if (pipeline->BuildAbandoned()) {
             return nullptr;
         }
-        constexpr auto limit = std::chrono::seconds{3};
-        if (pipeline->WaitBuilt(limit)) {
+        // A build still queued behind slow ones is not worth a long stall: wait briefly for it
+        // to start, then up to the full limit once it runs.
+        constexpr auto queued_limit = std::chrono::milliseconds{250};
+        constexpr auto limit = std::chrono::milliseconds{3000};
+        const auto begin = std::chrono::steady_clock::now();
+        if (!pipeline->BuildStarted()) {
+            if (pipeline->WaitBuilt(queued_limit)) {
+                return pipeline;
+            }
+            if (!pipeline->BuildStarted()) {
+                pipeline->AbandonBuild();
+                LOG_WARNING(Render_Vulkan,
+                            "Pipeline {:016x} is still queued behind slower builds; skipping its "
+                            "draws until it is built",
+                            pipeline->Hash());
+                return nullptr;
+            }
+        }
+        const auto spent = std::chrono::steady_clock::now() - begin;
+        if (pipeline->WaitBuilt(std::chrono::duration_cast<std::chrono::microseconds>(
+                limit - std::chrono::duration_cast<std::chrono::milliseconds>(spent)))) {
             return pipeline;
         }
         pipeline->AbandonBuild();
         LOG_WARNING(Render_Vulkan,
                     "Pipeline {:016x} has been building for over {} s; skipping its draws until "
-                    "the build finishes (the driver may be stuck compiling it)",
-                    pipeline->Hash(), limit.count());
+                    "the build finishes (the driver is slow or stuck compiling it)",
+                    pipeline->Hash(), limit.count() / 1000);
         return nullptr;
     };
     if (!use_asynchronous_shaders) {
@@ -2266,7 +2291,8 @@ std::unique_ptr<GraphicsPipeline> PipelineCache::CreateGraphicsPipeline(
             return stage_modules;
         };
     }
-    Common::ThreadWorker* const thread_worker{build_in_parallel ? &workers : nullptr};
+    Common::ThreadWorker* const thread_worker{
+        !build_in_parallel ? nullptr : (mesh_emulation ? &mesh_workers : &workers)};
     return std::make_unique<GraphicsPipeline>(
         scheduler, buffer_cache, texture_cache, vulkan_pipeline_cache, &shader_notify, device,
         descriptor_pool, guest_descriptor_queue, descriptor_buffer_ring, thread_worker, statistics,
