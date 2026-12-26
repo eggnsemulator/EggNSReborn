@@ -112,6 +112,11 @@ public:
         return state->complete.load(std::memory_order_acquire);
     }
 
+    /// True once a thread has begun running the build.
+    bool Started() const {
+        return state->claimed.load(std::memory_order_acquire);
+    }
+
     bool Failed() const {
         return IsBuilt() && state->failed;
     }

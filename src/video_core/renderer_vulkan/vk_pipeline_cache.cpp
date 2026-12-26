@@ -580,10 +580,6 @@ PipelineCache::PipelineCache(Tegra::MaxwellDeviceMemoryManager& device_memory_,
             device.IsUniformAndStorageBuffer16BitAccessSupported(),
         .support_storage_buffer_16bit = device.IsStorageBuffer16BitAccessSupported(),
         .support_int64 = device.IsShaderInt64Supported(),
-        // Adreno compilers (Qualcomm's and Turnip) take seconds to minutes on shaders that test
-        // global addresses against many storage buffers in every access (see the profile flag).
-        .compact_global_memory = driver_id == VK_DRIVER_ID_QUALCOMM_PROPRIETARY ||
-                                 driver_id == VK_DRIVER_ID_MESA_TURNIP,
         .support_vertex_instance_id = false,
         .support_float_controls = device.IsKhrShaderFloatControlsSupported(),
         .support_separate_denorm_behavior =
