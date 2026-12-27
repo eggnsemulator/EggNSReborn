@@ -1,0 +1,7 @@
+# The DroidPlay Core release this module embeds (tools/android/sync_droidplay.sh writes this file).
+# Games imported into Egg NS must be built by this same DroidPlay version: its game app APK carries the game's
+# host (libdmhost_<title ID>.so), which talks to these Java classes.
+repo = https://github.com/enjoyerofslop/droidplay-core
+tag = v0.8.14
+version = 0.8.14
+commit = f9c4792d9a86ba67381562739c069f40d037943f

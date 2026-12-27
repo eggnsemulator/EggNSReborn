@@ -61,9 +61,7 @@ class YuzuApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        // Banana Native runs its game, packer and checks in processes of its own: those get only its
-        // setup, none of the emulator's.
-        GameEngine.installEmbedded(this)
+        // DroidPlay runs its game in a process of its own: it gets none of the emulator's setup.
         if (GameEngine.isEmbeddedProcess()) {
             return
         }

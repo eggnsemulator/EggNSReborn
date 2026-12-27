@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- DroidPlay Core's game screen inside Egg NS Reborn (upstream: dm/android/apk/AndroidManifest.xml, the game activity
+     only; Egg NS is the launcher). EggNsGameStart sets up the game's process, then starts GameActivity there, whose
+     library is libnxloader.so (src/main/cpp/loader.c): it opens the imported game's host. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.VIBRATE" />
+
+    <application>
+        <activity
+            android:name="org.nxnative.android.EggNsGameStart"
+            android:exported="false"
+            android:process=":game"
+            android:taskAffinity="org.nxnative.android.game"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <activity
+            android:name="org.nxnative.android.GameActivity"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:process=":game"
+            android:taskAffinity="org.nxnative.android.game"
+            android:screenOrientation="sensorLandscape"
+            android:theme="@android:style/Theme.NoTitleBar.Fullscreen"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|navigation|uiMode|density">
+            <meta-data android:name="android.app.lib_name" android:value="nxloader" />
+        </activity>
+    </application>
+</manifest>

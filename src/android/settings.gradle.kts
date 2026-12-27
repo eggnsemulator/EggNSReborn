@@ -22,7 +22,7 @@ dependencyResolutionManagement {
 }
 
 include(":app")
-include(":banana")
+include(":droidplay")
 
 include("Eden")
 project(":Eden").projectDir = file("../..")

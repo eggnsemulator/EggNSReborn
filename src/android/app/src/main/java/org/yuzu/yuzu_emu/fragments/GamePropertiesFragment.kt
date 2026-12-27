@@ -49,6 +49,7 @@ import org.yuzu.yuzu_emu.model.SubmenuProperty
 import org.yuzu.yuzu_emu.model.TaskState
 import org.yuzu.yuzu_emu.utils.DirectoryInitialization
 import org.yuzu.yuzu_emu.utils.FileUtil
+import org.yuzu.yuzu_emu.utils.DroidPlay
 import org.yuzu.yuzu_emu.utils.GameEngine
 import org.yuzu.yuzu_emu.utils.GameHelper
 import org.yuzu.yuzu_emu.utils.GameIconUtils
@@ -342,7 +343,7 @@ class GamePropertiesFragment : Fragment() {
                 )
             )
 
-            if (GameEngine.supports(args.game) && !args.game.isHomebrew) {
+            if (GameEngine.supports(args.game)) {
                 add(
                     SubmenuProperty(
                         R.string.game_engine,
@@ -352,42 +353,17 @@ class GamePropertiesFragment : Fragment() {
                         action = { showEngineDialog() }
                     )
                 )
-                if (GameEngine.gameOptions(args.game).isNotEmpty()) {
-                    add(
-                        SubmenuProperty(
-                            R.string.banana_options,
-                            R.string.banana_options_description,
-                            R.drawable.ic_settings,
-                            details = { describeGameOptions() },
-                            action = { showGameOptionsDialog() }
-                        )
+            }
+            if (!args.game.isHomebrew) {
+                add(
+                    SubmenuProperty(
+                        R.string.droidplay_game,
+                        R.string.droidplay_game_description,
+                        R.drawable.ic_import,
+                        details = { describeDroidPlay() },
+                        action = { showDroidPlayDialog() }
                     )
-                }
-                if (GameEngine.isBananaAvailable) {
-                    add(
-                        SubmenuProperty(
-                            R.string.banana_pack_import,
-                            R.string.banana_pack_import_description,
-                            R.drawable.ic_import,
-                            action = { importBananaPack.launch(arrayOf("application/zip", "application/octet-stream")) }
-                        )
-                    )
-                    add(
-                        SubmenuProperty(
-                            R.string.banana_shaders_build,
-                            R.string.banana_shaders_build_description,
-                            R.drawable.ic_build,
-                            action = {
-                                val navController = binding.root.findNavController()
-                                GameEngine.prepareNativeShaders(requireActivity(), args.game) {
-                                    navController.navigate(
-                                        HomeNavigationDirections.actionGlobalEmulationActivity(args.game, true)
-                                    )
-                                }
-                            }
-                        )
-                    )
-                }
+                )
             }
 
             if (!args.game.isHomebrew) {
@@ -844,78 +820,131 @@ class GamePropertiesFragment : Fragment() {
         }
     }
 
-    /** A pack that Banana Native's own app exported (Manage › Export pack…), into Hokkaido's packs. */
-    private val importBananaPack = registerForActivityResult(
+    private fun describeDroidPlay(): String {
+        val context = requireContext()
+        if (!DroidPlay.isImported(context, args.game)) {
+            return getString(R.string.droidplay_not_imported, DroidPlay.version)
+        }
+        val built = DroidPlay.importedVersion(context, args.game) ?: "?"
+        return if (DroidPlay.hasData(context, args.game)) {
+            getString(R.string.droidplay_imported, built)
+        } else {
+            getString(R.string.droidplay_imported_needs_data, built)
+        }
+    }
+
+    /** DroidPlay: import a game app, pick its data file, or remove it. */
+    private fun showDroidPlayDialog() {
+        val context = requireContext()
+        if (!DroidPlay.isImported(context, args.game)) {
+            pickDroidPlayApp()
+            return
+        }
+        val actions = mutableListOf<Pair<Int, () -> Unit>>()
+        if (DroidPlay.usesDataFile(context, args.game)) {
+            actions += R.string.droidplay_pick_data to { pickDroidPlayData() }
+        }
+        actions += R.string.droidplay_import_again to { pickDroidPlayApp() }
+        actions += R.string.droidplay_remove to { confirmDroidPlayRemove() }
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(context)
+            .setTitle(R.string.droidplay_game)
+            .setItems(actions.map { getString(it.first) }.toTypedArray()) { _, which -> actions[which].second() }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun pickDroidPlayApp() {
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(requireContext())
+            .setTitle(R.string.droidplay_import)
+            .setMessage(getString(R.string.droidplay_import_how, DroidPlay.version))
+            .setPositiveButton(R.string.droidplay_pick_apk) { _, _ ->
+                importDroidPlayApp.launch(arrayOf("application/vnd.android.package-archive", "application/octet-stream", "*/*"))
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun pickDroidPlayData() {
+        importDroidPlayData.launch(arrayOf("*/*"))
+    }
+
+    private fun confirmDroidPlayRemove() {
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(requireContext())
+            .setTitle(R.string.droidplay_remove)
+            .setMessage(getString(R.string.droidplay_remove_description, args.game.title))
+            .setPositiveButton(R.string.droidplay_remove) { _, _ ->
+                val context = requireContext().applicationContext
+                viewLifecycleOwner.lifecycleScope.launch {
+                    withContext(Dispatchers.IO) { DroidPlay.remove(context, args.game) }
+                    if (isAdded) reloadList()
+                }
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    /** A DroidPlay game app (DroidPlay › Manage › Build a game app) for this game. */
+    private val importDroidPlayApp = registerForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { result ->
         if (result == null) {
             return@registerForActivityResult
         }
-        val context = requireContext()
-        val working = com.google.android.material.dialog.MaterialAlertDialogBuilder(context)
-            .setTitle(R.string.banana_pack_import)
-            .setMessage(R.string.banana_pack_import_working)
+        val context = requireContext().applicationContext
+        val working = com.google.android.material.dialog.MaterialAlertDialogBuilder(requireContext())
+            .setTitle(R.string.droidplay_import)
+            .setMessage(R.string.droidplay_import_working)
             .setCancelable(false)
             .show()
         viewLifecycleOwner.lifecycleScope.launch {
             val error = withContext(Dispatchers.IO) {
-                runCatching { GameEngine.importPack(context, args.game, result) }
-                    .getOrElse { it.message ?: it.toString() }
+                runCatching {
+                    DroidPlay.import(context, args.game, result) { text ->
+                        lifecycleScope.launch(Dispatchers.Main) { working.setMessage(text) }
+                    }
+                }.getOrElse { it.message ?: it.toString() }
             }
             working.dismiss()
             if (!isAdded) {
                 return@launch
             }
-            com.google.android.material.dialog.MaterialAlertDialogBuilder(requireContext())
-                .setTitle(
-                    if (error == null) R.string.banana_pack_import_done
-                    else R.string.banana_pack_import_failed
-                )
-                .setMessage(
-                    if (error == null) getString(R.string.banana_pack_import_done_message, args.game.title)
-                    else getString(R.string.banana_pack_import_failed_message, error)
-                )
-                .setPositiveButton(android.R.string.ok, null)
-                .show()
+            reloadList()
+            if (error != null) {
+                com.google.android.material.dialog.MaterialAlertDialogBuilder(requireContext())
+                    .setTitle(R.string.droidplay_import_failed)
+                    .setMessage(error)
+                    .setPositiveButton(android.R.string.ok, null)
+                    .show()
+            } else if (!DroidPlay.hasData(requireContext(), args.game)) {
+                com.google.android.material.dialog.MaterialAlertDialogBuilder(requireContext())
+                    .setTitle(R.string.droidplay_imported_title)
+                    .setMessage(getString(R.string.droidplay_pick_data_now, args.game.title))
+                    .setPositiveButton(R.string.droidplay_pick_data) { _, _ -> pickDroidPlayData() }
+                    .setNegativeButton(R.string.droidplay_later, null)
+                    .show()
+            } else {
+                com.google.android.material.dialog.MaterialAlertDialogBuilder(requireContext())
+                    .setTitle(R.string.droidplay_imported_title)
+                    .setMessage(getString(R.string.droidplay_ready, args.game.title))
+                    .setPositiveButton(android.R.string.ok, null)
+                    .show()
+            }
         }
     }
 
-    private fun describeGameOptions(): String =
-        GameEngine.gameOptions(args.game).joinToString(" · ") {
-            getString(
-                if (GameEngine.gameOption(requireContext(), args.game, it)) R.string.banana_option_on
-                else R.string.banana_option_off,
-                getString(it.title)
-            )
+    /** The game's .romfs file, written beside a game app too big to hold it. */
+    private val importDroidPlayData = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { result ->
+        if (result == null) {
+            return@registerForActivityResult
         }
-
-    /** Banana Native's game options (full vegetation, RAM saver, soft textures); they apply at the next start. */
-    private fun showGameOptionsDialog() {
-        val options = GameEngine.gameOptions(args.game)
-        val names = options.map { option ->
-            val title = getString(option.title)
-            android.text.SpannableString(title + "\n" + getString(option.description)).apply {
-                setSpan(
-                    android.text.style.RelativeSizeSpan(0.85f),
-                    title.length + 1,
-                    length,
-                    android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-                )
-            }
-        }.toTypedArray<CharSequence>()
-        val checked = options.map { GameEngine.gameOption(requireContext(), args.game, it) }.toBooleanArray()
+        val error = DroidPlay.setRomfs(requireContext(), args.game, result)
+        reloadList()
         com.google.android.material.dialog.MaterialAlertDialogBuilder(requireContext())
-            .setTitle(R.string.banana_options)
-            .setMultiChoiceItems(names, checked) { dialog, which, on ->
-                GameEngine.setGameOption(requireContext(), args.game, options[which], on)
-                // One switch can change another (Strong includes the RAM saver)
-                val list = (dialog as androidx.appcompat.app.AlertDialog).listView
-                options.forEachIndexed { index, option ->
-                    list.setItemChecked(index, GameEngine.gameOption(requireContext(), args.game, option))
-                }
-            }
+            .setTitle(if (error == null) R.string.droidplay_imported_title else R.string.droidplay_import_failed)
+            .setMessage(error ?: getString(R.string.droidplay_ready, args.game.title))
             .setPositiveButton(android.R.string.ok, null)
-            .setOnDismissListener { reloadList() }
             .show()
     }
 
