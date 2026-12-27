@@ -174,6 +174,13 @@ object CrashReporter {
      * known from the next start.
      */
     fun logRecentExits(context: Context) {
+        // The last emulator crash too: the pop-up deletes its file once shown, and the log is
+        // what gets sent with a report.
+        try {
+            File(context.filesDir, NATIVE_FILE_NAME).takeIf { it.exists() }?.readText()
+                ?.lines()?.take(80)?.forEach { NativeLibrary.logFrontend("Previous crash: $it") }
+        } catch (_: Exception) {
+        }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
             return
         }
