@@ -21,7 +21,7 @@ import java.util.regex.Pattern;
  * environment first, then GameActivity starts here.
  *
  * Extras: "game" (title ID, capitals), "romfs" (a content URI of the game's .romfs file, when its RomFS is not in
- * the game's folder), "romfs_bytes" (its size from game.json), "save" (Egg NS's save folder of the game, shared with
+ * the game's folder) or "romfs_path" (its path, an imported folder's RomFS.img left on another volume), "romfs_bytes" (its size from game.json), "save" (Egg NS's save folder of the game, shared with
  * the emulator; DroidPlay keeps the same files in its own saves/<title ID>), "opmode" ("0" handheld, "1" docked).
  */
 public class EggNsGameStart extends Activity {
@@ -34,9 +34,11 @@ public class EggNsGameStart extends Activity {
         String id = in.getStringExtra("game");
         if (id == null || !ID.matcher(id).matches()) { fail("No game to start"); return; }
         try {
-            String romfs = in.getStringExtra("romfs");
-            if (romfs != null) {
-                ParcelFileDescriptor p = getContentResolver().openFileDescriptor(Uri.parse(romfs), "r");
+            String romfs = in.getStringExtra("romfs"), romfsPath = in.getStringExtra("romfs_path");
+            if (romfs != null || romfsPath != null) {
+                ParcelFileDescriptor p = romfsPath != null
+                    ? ParcelFileDescriptor.open(new java.io.File(romfsPath), ParcelFileDescriptor.MODE_READ_ONLY)
+                    : getContentResolver().openFileDescriptor(Uri.parse(romfs), "r");
                 if (p == null) { fail("The game's data file can't be opened: pick it again on the game's page"); return; }
                 long size = p.getStatSize(), want = in.getLongExtra("romfs_bytes", -1);
                 if (want > 0 && size >= 0 && size < want) { p.close(); fail("The game's data file is shorter than the game needs: pick the right .romfs file"); return; }

@@ -49,6 +49,10 @@ object DroidPlay {
         File(context.filesDir, "droidplay/$id/libdmhost_$id.so")
 
     private fun romfsKey(id: String) = "droidplay_romfs_$id"
+    private fun romfsPathKey(id: String) = "droidplay_romfs_path_$id"
+
+    /** DroidPlay's own app, which a library install (DroidPlay › Install on Android) goes to. */
+    const val APP_PACKAGE = "org.nxnative.android"
 
     private fun gameJson(context: Context, id: String): JSONObject? = runCatching {
         JSONObject(File(gameDir(context, id), "game.json").readText())
@@ -73,7 +77,8 @@ object DroidPlay {
     /** Whether the game's data is a .romfs file beside its game app, which the player picks. */
     fun usesDataFile(context: Context, game: Game): Boolean {
         val dir = gameDir(context, titleId(game))
-        return romfsBytes(context, game) > 0 && !File(dir, ROMFS).isFile && !File(dir, "RomFS").isDirectory
+        return romfsBytes(context, game) > 0 && !File(dir, ROMFS).isFile && !File(dir, "RomFS").isDirectory &&
+            romfsPath(context, titleId(game)) == null
     }
 
     /** Whether the game's data is in its folder (the APK held it) or a picked .romfs file is known. */
@@ -85,8 +90,12 @@ object DroidPlay {
         if (romfsBytes(context, game) <= 0) {
             return true
         }
-        return romfsUri(context, id) != null
+        return romfsUri(context, id) != null || romfsPath(context, id) != null
     }
+
+    private fun romfsPath(context: Context, id: String): File? =
+        PreferenceManager.getDefaultSharedPreferences(context).getString(romfsPathKey(id), null)
+            ?.let { File(it) }?.takeIf { it.isFile }
 
     private fun romfsUri(context: Context, id: String): Uri? =
         PreferenceManager.getDefaultSharedPreferences(context).getString(romfsKey(id), null)?.let { Uri.parse(it) }
@@ -199,6 +208,100 @@ object DroidPlay {
         return null
     }
 
+    /**
+     * Imports a game DroidPlay installed into its own app (DroidPlay › Install on Android, the only way for a game
+     * too big for a game app), moved by the player out of Android/data/org.nxnative.android/files/games/<title ID>
+     * into [folder]. The folder moves into Egg NS's storage (a rename: nothing copied) or, on another volume, is
+     * copied but for its RomFS image, which is then read where it lies. The game's host comes from the folder
+     * (libdmhost_<title ID>.so) or from DroidPlay's installed app, which carries every game's.
+     * Needs all files access ([folder] is a path). Null when it is in, else why not. Blocks: off the main thread.
+     */
+    fun importFolder(context: Context, game: Game, folder: File, progress: (String) -> Unit): String? {
+        val id = titleId(game)
+        if (!GameHelper.hasAllFilesAccess()) {
+            return context.getString(R.string.droidplay_folder_needs_access)
+        }
+        val meta = runCatching { JSONObject(File(folder, "game.json").readText()) }.getOrNull()
+        if (meta == null || !File(folder, "code/main.fixups.tsv").isFile) {
+            return context.getString(R.string.droidplay_not_game_folder)
+        }
+        val gameId = meta.optString("title_id").uppercase(Locale.ROOT)
+        if (gameId != id) {
+            return context.getString(R.string.droidplay_other_game, meta.optString("name", gameId), gameId)
+        }
+
+        // The host first: without it nothing is moved
+        progress(context.getString(R.string.droidplay_import_engine))
+        val host = hostFile(context, id)
+        host.parentFile?.mkdirs()
+        val part = File(host.path + ".part")
+        part.delete()
+        val inFolder = File(folder, "libdmhost_$id.so")
+        val built: String
+        if (inFolder.isFile) {
+            inFolder.copyTo(part, overwrite = true)
+            built = version
+        } else {
+            val app = runCatching {
+                context.packageManager.getPackageInfo(APP_PACKAGE, 0)
+            }.getOrNull() ?: return context.getString(R.string.droidplay_folder_no_app)
+            built = (app.versionName ?: "").removePrefix("v")
+            if (built != version.removePrefix("v")) {
+                return context.getString(R.string.droidplay_wrong_version, built.ifEmpty { "?" }, version)
+            }
+            val info = app.applicationInfo ?: return context.getString(R.string.droidplay_folder_no_app)
+            val extracted = File(info.nativeLibraryDir ?: "", "libdmhost_$id.so")
+            if (extracted.isFile) {
+                extracted.copyTo(part, overwrite = true)
+            } else {
+                val apks = listOfNotNull(info.sourceDir) + (info.splitSourceDirs?.toList() ?: emptyList())
+                val found = apks.any { apk ->
+                    runCatching {
+                        ZipFile(apk).use { zip ->
+                            val entry = zip.getEntry("lib/arm64-v8a/libdmhost_$id.so") ?: return@use false
+                            zip.getInputStream(entry).use { input ->
+                                FileOutputStream(part).use { copy(input, it, ByteArray(1 shl 16)) }
+                            }
+                            true
+                        }
+                    }.getOrDefault(false)
+                }
+                if (!found) return context.getString(R.string.droidplay_folder_no_host)
+            }
+        }
+        host.delete()
+        if (!part.renameTo(host)) throw IOException("the game's engine could not be put in place")
+        host.setReadOnly()
+
+        val dir = gameDir(context, id)
+        val prefs = PreferenceManager.getDefaultSharedPreferences(context)
+        prefs.edit { remove(romfsKey(id)); remove(romfsPathKey(id)) }
+        if (folder.canonicalPath != dir.canonicalPath) {
+            dir.deleteRecursively()
+            dir.parentFile?.mkdirs()
+            progress(context.getString(R.string.droidplay_import_moving))
+            if (!folder.renameTo(dir)) {
+                // another volume (an SD card): copy what the host reads often, and read the RomFS where it lies
+                val rom = File(folder, ROMFS)
+                var copied = 0
+                folder.walkTopDown().forEach { f ->
+                    val rel = f.relativeTo(folder)
+                    if (f == rom || rel.path.isEmpty()) return@forEach
+                    val out = File(dir, rel.path)
+                    if (f.isDirectory) out.mkdirs() else {
+                        if (++copied % 500 == 0) {
+                            progress(context.getString(R.string.droidplay_import_files_copied, copied))
+                        }
+                        f.copyTo(out, overwrite = true)
+                    }
+                }
+                if (rom.isFile) prefs.edit { putString(romfsPathKey(id), rom.canonicalPath) }
+            }
+        }
+        File(dir, MARK).writeText(built)
+        return null
+    }
+
     private fun copy(input: InputStream, output: java.io.OutputStream, buf: ByteArray) {
         while (true) {
             val n = input.read(buf)
@@ -241,7 +344,7 @@ object DroidPlay {
                 )
             }
         }
-        prefs.edit { remove(romfsKey(id)) }
+        prefs.edit { remove(romfsKey(id)); remove(romfsPathKey(id)) }
     }
 
     /** Starts the imported game in DroidPlay's game screen, with Egg NS's save folder for it. */
@@ -251,7 +354,11 @@ object DroidPlay {
             .putExtra("game", id)
             .putExtra("save", game.saveDir)
         if (!File(gameDir(activity, id), ROMFS).isFile) {
-            romfsUri(activity, id)?.let {
+            romfsPath(activity, id)?.let {
+                intent.putExtra("romfs_path", it.path)
+                intent.putExtra("romfs_bytes", romfsBytes(activity, game))
+            }
+            if (romfsPath(activity, id) == null) romfsUri(activity, id)?.let {
                 intent.putExtra("romfs", it.toString())
                 intent.putExtra("romfs_bytes", romfsBytes(activity, game))
             }

@@ -5,6 +5,11 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.VIBRATE" />
 
+    <!-- DroidPlay's own app: a game it installed brings its host from there (DroidPlay.importFolder) -->
+    <queries>
+        <package android:name="org.nxnative.android" />
+    </queries>
+
     <application>
         <activity
             android:name="org.nxnative.android.EggNsGameStart"

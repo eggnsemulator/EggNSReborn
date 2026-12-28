@@ -49,6 +49,7 @@ import org.yuzu.yuzu_emu.model.SubmenuProperty
 import org.yuzu.yuzu_emu.model.TaskState
 import org.yuzu.yuzu_emu.utils.DirectoryInitialization
 import org.yuzu.yuzu_emu.utils.FileUtil
+import org.yuzu.yuzu_emu.utils.PathUtil
 import org.yuzu.yuzu_emu.utils.DroidPlay
 import org.yuzu.yuzu_emu.utils.GameEngine
 import org.yuzu.yuzu_emu.utils.GameHelper
@@ -837,18 +838,53 @@ class GamePropertiesFragment : Fragment() {
     private fun showDroidPlayDialog() {
         val context = requireContext()
         if (!DroidPlay.isImported(context, args.game)) {
-            pickDroidPlayApp()
+            pickDroidPlaySource()
             return
         }
         val actions = mutableListOf<Pair<Int, () -> Unit>>()
         if (DroidPlay.usesDataFile(context, args.game)) {
             actions += R.string.droidplay_pick_data to { pickDroidPlayData() }
         }
-        actions += R.string.droidplay_import_again to { pickDroidPlayApp() }
+        actions += R.string.droidplay_import_again to { pickDroidPlaySource() }
         actions += R.string.droidplay_remove to { confirmDroidPlayRemove() }
         com.google.android.material.dialog.MaterialAlertDialogBuilder(context)
             .setTitle(R.string.droidplay_game)
             .setItems(actions.map { getString(it.first) }.toTypedArray()) { _, which -> actions[which].second() }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    /** A game folder DroidPlay installed (a big game), or a game app (.apk). */
+    private fun pickDroidPlaySource() {
+        val sources = arrayOf(getString(R.string.droidplay_source_folder), getString(R.string.droidplay_source_apk))
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(requireContext())
+            .setTitle(R.string.droidplay_import)
+            .setItems(sources) { _, which -> if (which == 0) pickDroidPlayFolder() else pickDroidPlayApp() }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun pickDroidPlayFolder() {
+        if (!GameHelper.hasAllFilesAccess()) {
+            com.google.android.material.dialog.MaterialAlertDialogBuilder(requireContext())
+                .setTitle(R.string.droidplay_source_folder)
+                .setMessage(R.string.droidplay_folder_needs_access)
+                .setPositiveButton(R.string.droidplay_grant_access) { _, _ ->
+                    startActivity(
+                        android.content.Intent(
+                            android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                            android.net.Uri.parse("package:" + requireContext().packageName)
+                        )
+                    )
+                }
+                .setNegativeButton(android.R.string.cancel, null)
+                .show()
+            return
+        }
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(requireContext())
+            .setTitle(R.string.droidplay_source_folder)
+            .setMessage(getString(R.string.droidplay_folder_how, DroidPlay.titleId(args.game)))
+            .setPositiveButton(R.string.droidplay_pick_folder) { _, _ -> importDroidPlayFolder.launch(null) }
             .setNegativeButton(android.R.string.cancel, null)
             .show()
     }
@@ -891,6 +927,27 @@ class GamePropertiesFragment : Fragment() {
             return@registerForActivityResult
         }
         val context = requireContext().applicationContext
+        runDroidPlayImport { progress -> DroidPlay.import(context, args.game, result, progress) }
+    }
+
+    /** A game folder DroidPlay installed, moved out of its app's folder by the player. */
+    private val importDroidPlayFolder = registerForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { result ->
+        if (result == null) {
+            return@registerForActivityResult
+        }
+        val path = PathUtil.getPathFromUri(result)
+        if (path == null) {
+            Toast.makeText(requireContext(), R.string.droidplay_unreadable, Toast.LENGTH_LONG).show()
+            return@registerForActivityResult
+        }
+        val context = requireContext().applicationContext
+        runDroidPlayImport { progress -> DroidPlay.importFolder(context, args.game, java.io.File(path), progress) }
+    }
+
+    /** Runs an import with a dialog of its progress, then says how it went. */
+    private fun runDroidPlayImport(work: ((String) -> Unit) -> String?) {
         val working = com.google.android.material.dialog.MaterialAlertDialogBuilder(requireContext())
             .setTitle(R.string.droidplay_import)
             .setMessage(R.string.droidplay_import_working)
@@ -899,9 +956,7 @@ class GamePropertiesFragment : Fragment() {
         viewLifecycleOwner.lifecycleScope.launch {
             val error = withContext(Dispatchers.IO) {
                 runCatching {
-                    DroidPlay.import(context, args.game, result) { text ->
-                        lifecycleScope.launch(Dispatchers.Main) { working.setMessage(text) }
-                    }
+                    work { text -> lifecycleScope.launch(Dispatchers.Main) { working.setMessage(text) } }
                 }.getOrElse { it.message ?: it.toString() }
             }
             working.dismiss()
