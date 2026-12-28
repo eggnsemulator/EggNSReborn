@@ -42,14 +42,22 @@ jobs:
           cmake --build /tmp/sc/build --target spirv-cross > /dev/null
           cp /tmp/sc/build/spirv-cross dpc/dm/gfx/tools/spirv_cross_bin/spirv-cross
       - name: Build the translator natively (NativeAOT, linux-arm64)
-        working-directory: dpc
         run: |
-          dotnet publish dm/gfx/tools/dmsh_xlate/dmsh_xlate.csproj -c Release -r linux-arm64 -o "$RUNNER_TEMP/aot" \
-            -p:PublishAot=true -p:InvariantGlobalization=true -p:StripSymbols=true -nologo > "$RUNNER_TEMP/aot-build.log" 2>&1 \
-            || { tail -60 "$RUNNER_TEMP/aot-build.log"; exit 1; }
-          echo "AOT and trim warnings:"; grep -oE "warning IL[0-9]+[^[]*" "$RUNNER_TEMP/aot-build.log" | sort | uniq -c | sort -rn | head -40 || true
-          ls -la "$RUNNER_TEMP/aot"
-          echo "source-sha: reference $(dotnet dm/gfx/tools/dmsh_xlate_bin/dmsh_xlate.dll --source-sha), native $("$RUNNER_TEMP/aot/dmsh_xlate" --source-sha)"
+          tools/droidplay/build_xlate.sh dpc linux-arm64 "$RUNNER_TEMP/aot"
+          echo "source-sha: reference $(dotnet dpc/dm/gfx/tools/dmsh_xlate_bin/dmsh_xlate.dll --source-sha), native $("$RUNNER_TEMP/aot/dmsh_xlate" --source-sha)"
+      - name: DroidPlay's translator tests on the reference translator (the runner's own failures)
+        working-directory: dpc
+        env:
+          DMSH_TEST_XLATE: ${{ github.workspace }}/tools/droidplay/xlate_ref.sh
+          XLATE_REF: dotnet ${{ github.workspace }}/dpc/dm/gfx/tools/dmsh_xlate_bin/dmsh_xlate.dll
+        run: |
+          chmod +x "$DMSH_TEST_XLATE"
+          mkdir -p "$RUNNER_TEMP/logs-ref"
+          for f in $(grep -l DMSH_TEST_XLATE dm/gfx/tests/test_*.py dm/tools/tests/test_*.py); do
+            python3 -m unittest -v "$f" > "$RUNNER_TEMP/logs-ref/$(basename "$f").log" 2>&1 || true
+          done
+          grep -hE "^(FAIL|ERROR): " "$RUNNER_TEMP"/logs-ref/*.log | sort > "$RUNNER_TEMP/failed-ref.txt" || true
+          echo "failing with the reference translator:"; cat "$RUNNER_TEMP/failed-ref.txt"
       - name: DroidPlay's translator tests, native against reference
         working-directory: dpc
         env:
@@ -77,14 +85,19 @@ jobs:
           if not rows or bad:
               raise SystemExit(1)
           EOF
+          grep -hE "^(FAIL|ERROR): " "$RUNNER_TEMP"/logs/*.log | sort > "$RUNNER_TEMP/failed-new.txt" || true
+          echo "failing with the native translator, not with the reference:"
+          comm -13 "$RUNNER_TEMP/failed-ref.txt" "$RUNNER_TEMP/failed-new.txt" | tee "$RUNNER_TEMP/failed-only-new.txt"
+          [ ! -s "$RUNNER_TEMP/failed-only-new.txt" ]
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: xlate-check-logs
           path: |
             ${{ runner.temp }}/logs
+            ${{ runner.temp }}/logs-ref
             ${{ runner.temp }}/report.jsonl
-            ${{ runner.temp }}/aot-build.log
+            ${{ runner.temp }}/aot/build.log
           retention-days: 7
 
   bionic:
@@ -102,25 +115,14 @@ jobs:
         with:
           dotnet-version: '10.0.x'
       - name: Build the translator for Android (NativeAOT, linux-bionic-arm64)
-        working-directory: dpc
         run: |
           ndk="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"
           echo "NDK $ndk"
           export PATH="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin:$PATH"
-          cat > Directory.Build.targets <<'EOF'
-          <Project>
-            <ItemGroup Condition="$(RuntimeIdentifier.StartsWith('linux-bionic'))">
-              <LinkerArg Include="-Wl,--undefined-version" />
-              <LinkerArg Include="-Wl,-z,max-page-size=16384" />
-            </ItemGroup>
-          </Project>
-          EOF
-          dotnet publish dm/gfx/tools/dmsh_xlate/dmsh_xlate.csproj -c Release -r linux-bionic-arm64 -o "$RUNNER_TEMP/bionic" \
-            -p:PublishAot=true -p:DisableUnsupportedError=true -p:PublishAotUsingRuntimePack=true \
-            -p:InvariantGlobalization=true -p:StripSymbols=true -nologo -v quiet
-          ls -la "$RUNNER_TEMP/bionic"
+          tools/droidplay/build_xlate.sh dpc linux-bionic-arm64 "$RUNNER_TEMP/bionic"
           file "$RUNNER_TEMP/bionic/dmsh_xlate"
-          llvm-readelf -d "$RUNNER_TEMP/bionic/dmsh_xlate" | grep -E "NEEDED|INTERP" || true
+          llvm-readelf -d "$RUNNER_TEMP/bionic/dmsh_xlate" | grep -E "NEEDED" || true
+          llvm-readelf -l "$RUNNER_TEMP/bionic/dmsh_xlate" | grep -E "interpreter|LOAD" | head -5 || true
       - uses: actions/upload-artifact@v4
         with:
           name: dmsh_xlate-linux-bionic-arm64
