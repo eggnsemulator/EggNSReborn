@@ -89,6 +89,8 @@ jobs:
           echo "failing with the native translator, not with the reference:"
           comm -13 "$RUNNER_TEMP/failed-ref.txt" "$RUNNER_TEMP/failed-new.txt" | tee "$RUNNER_TEMP/failed-only-new.txt"
           [ ! -s "$RUNNER_TEMP/failed-only-new.txt" ]
+      - name: The app's self-test (xlate_selftest.json) on the native translator
+        run: python3 tools/droidplay/xlate_selftest.py "$RUNNER_TEMP/aot/dmsh_xlate"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -49,8 +49,10 @@ import org.yuzu.yuzu_emu.model.SubmenuProperty
 import org.yuzu.yuzu_emu.model.TaskState
 import org.yuzu.yuzu_emu.utils.DirectoryInitialization
 import org.yuzu.yuzu_emu.utils.FileUtil
+import org.yuzu.yuzu_emu.utils.Log
 import org.yuzu.yuzu_emu.utils.PathUtil
 import org.yuzu.yuzu_emu.utils.DroidPlay
+import org.yuzu.yuzu_emu.utils.DroidPlayXlate
 import org.yuzu.yuzu_emu.utils.GameEngine
 import org.yuzu.yuzu_emu.utils.GameHelper
 import org.yuzu.yuzu_emu.utils.GameIconUtils
@@ -856,12 +858,51 @@ class GamePropertiesFragment : Fragment() {
 
     /** A game folder DroidPlay installed (a big game), or a game app (.apk). */
     private fun pickDroidPlaySource() {
-        val sources = arrayOf(getString(R.string.droidplay_source_folder), getString(R.string.droidplay_source_apk))
+        val sources = arrayOf(
+            getString(R.string.droidplay_source_folder),
+            getString(R.string.droidplay_source_apk),
+            getString(R.string.droidplay_xlate_test)
+        )
         com.google.android.material.dialog.MaterialAlertDialogBuilder(requireContext())
             .setTitle(R.string.droidplay_import)
-            .setItems(sources) { _, which -> if (which == 0) pickDroidPlayFolder() else pickDroidPlayApp() }
+            .setItems(sources) { _, which ->
+                when (which) {
+                    0 -> pickDroidPlayFolder()
+                    1 -> pickDroidPlayApp()
+                    else -> runXlateSelfTest()
+                }
+            }
             .setNegativeButton(android.R.string.cancel, null)
             .show()
+    }
+
+    /** DroidPlay's shader translator on this phone against its own results on a computer (DroidPlayXlate.selfTest). */
+    private fun runXlateSelfTest() {
+        val context = requireContext().applicationContext
+        val working = com.google.android.material.dialog.MaterialAlertDialogBuilder(requireContext())
+            .setTitle(R.string.droidplay_xlate_test)
+            .setMessage(R.string.droidplay_xlate_test_working)
+            .setCancelable(false)
+            .show()
+        viewLifecycleOwner.lifecycleScope.launch {
+            val report = withContext(Dispatchers.IO) {
+                runCatching {
+                    DroidPlayXlate.selfTest(context) { text ->
+                        lifecycleScope.launch(Dispatchers.Main) { working.setMessage(text) }
+                    }
+                }.getOrElse { "Failed: ${it.message ?: it}" }
+            }
+            working.dismiss()
+            if (!isAdded) {
+                return@launch
+            }
+            Log.info("[DroidPlay] shader translator self-test: $report")
+            com.google.android.material.dialog.MaterialAlertDialogBuilder(requireContext())
+                .setTitle(R.string.droidplay_xlate_test)
+                .setMessage(report)
+                .setPositiveButton(android.R.string.ok, null)
+                .show()
+        }
     }
 
     private fun pickDroidPlayFolder() {
