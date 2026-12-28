@@ -1,0 +1,128 @@
+# SPDX-FileCopyrightText: Copyright 2026 Egg NS Reborn contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# DroidPlay's shader translator (dmsh_xlate, C# on Ryujinx's shader compiler) as native code, the first step of preparing
+# games on the phone: built ahead of time (NativeAOT) so the phone runs it without .NET.
+#   check:  on an ARM64 runner, DroidPlay's translator tests run against the native linux-arm64 build, and every set of jobs
+#           they make is translated by DroidPlay's own prebuilt translator too: the two must write the same bytes.
+#   bionic: the same build for Android (linux-bionic-arm64, with the NDK), uploaded for the app.
+# The DroidPlay Core commit is the one src/android/droidplay/UPSTREAM.txt pins.
+name: droidplay-xlate
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ 'wip/droidplay-ondevice' ]
+    paths: [ '.github/workflows/droidplay-xlate.yml', 'tools/droidplay/**', 'src/android/droidplay/UPSTREAM.txt' ]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: DroidPlay Core at the pinned commit
+        run: |
+          commit=$(sed -n 's/^commit = //p' src/android/droidplay/UPSTREAM.txt)
+          git init -q dpc && cd dpc
+          git remote add origin https://github.com/enjoyerofslop/droidplay-core
+          git fetch -q --depth 1 origin "$commit" && git checkout -q FETCH_HEAD
+          echo "DroidPlay Core $commit"
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Tools for the tests
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q spirv-tools cmake ninja-build python3-lz4
+          git clone -q --depth 1 --branch vulkan-sdk-1.4.363.0 https://github.com/KhronosGroup/SPIRV-Cross.git /tmp/sc
+          cmake -S /tmp/sc -B /tmp/sc/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSPIRV_CROSS_ENABLE_TESTS=OFF -DSPIRV_CROSS_SKIP_INSTALL=ON > /dev/null
+          cmake --build /tmp/sc/build --target spirv-cross > /dev/null
+          cp /tmp/sc/build/spirv-cross dpc/dm/gfx/tools/spirv_cross_bin/spirv-cross
+      - name: Build the translator natively (NativeAOT, linux-arm64)
+        working-directory: dpc
+        run: |
+          dotnet publish dm/gfx/tools/dmsh_xlate/dmsh_xlate.csproj -c Release -r linux-arm64 -o "$RUNNER_TEMP/aot" \
+            -p:PublishAot=true -p:InvariantGlobalization=true -p:StripSymbols=true -nologo > "$RUNNER_TEMP/aot-build.log" 2>&1 \
+            || { tail -60 "$RUNNER_TEMP/aot-build.log"; exit 1; }
+          echo "AOT and trim warnings:"; grep -oE "warning IL[0-9]+[^[]*" "$RUNNER_TEMP/aot-build.log" | sort | uniq -c | sort -rn | head -40 || true
+          ls -la "$RUNNER_TEMP/aot"
+          echo "source-sha: reference $(dotnet dm/gfx/tools/dmsh_xlate_bin/dmsh_xlate.dll --source-sha), native $("$RUNNER_TEMP/aot/dmsh_xlate" --source-sha)"
+      - name: DroidPlay's translator tests, native against reference
+        working-directory: dpc
+        env:
+          XLATE_REF: dotnet ${{ github.workspace }}/dpc/dm/gfx/tools/dmsh_xlate_bin/dmsh_xlate.dll
+          XLATE_NEW: ${{ runner.temp }}/aot/dmsh_xlate
+          XLATE_REPORT: ${{ runner.temp }}/report.jsonl
+          DMSH_TEST_XLATE: ${{ github.workspace }}/tools/droidplay/xlate_compare.py
+        run: |
+          chmod +x "$DMSH_TEST_XLATE"
+          : > "$XLATE_REPORT"
+          mkdir -p "$RUNNER_TEMP/logs"
+          for f in $(grep -l DMSH_TEST_XLATE dm/gfx/tests/test_*.py dm/tools/tests/test_*.py); do
+            echo "::group::$f"
+            python3 -m unittest -v "$f" 2>&1 | tee "$RUNNER_TEMP/logs/$(basename "$f").log" | tail -5 || true
+            echo "::endgroup::"
+          done
+          python3 - <<'EOF'
+          import json, os
+          rows = [json.loads(l) for l in open(os.environ['XLATE_REPORT'])]
+          bad = [r for r in rows if r['diffs']]
+          print(f"translator calls {len(rows)}, jobs {sum(r['jobs'] for r in rows)}, files {sum(r['files'] for r in rows)}, "
+                f"identical {sum(r['identical'] for r in rows)}, calls with a difference {len(bad)}")
+          for r in bad[:20]:
+              print('DIFF', r['diffs'])
+          if not rows or bad:
+              raise SystemExit(1)
+          EOF
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: xlate-check-logs
+          path: |
+            ${{ runner.temp }}/logs
+            ${{ runner.temp }}/report.jsonl
+            ${{ runner.temp }}/aot-build.log
+          retention-days: 7
+
+  bionic:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: DroidPlay Core at the pinned commit
+        run: |
+          commit=$(sed -n 's/^commit = //p' src/android/droidplay/UPSTREAM.txt)
+          git init -q dpc && cd dpc
+          git remote add origin https://github.com/enjoyerofslop/droidplay-core
+          git fetch -q --depth 1 origin "$commit" && git checkout -q FETCH_HEAD
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build the translator for Android (NativeAOT, linux-bionic-arm64)
+        working-directory: dpc
+        run: |
+          ndk="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"
+          echo "NDK $ndk"
+          export PATH="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin:$PATH"
+          cat > Directory.Build.targets <<'EOF'
+          <Project>
+            <ItemGroup Condition="$(RuntimeIdentifier.StartsWith('linux-bionic'))">
+              <LinkerArg Include="-Wl,--undefined-version" />
+              <LinkerArg Include="-Wl,-z,max-page-size=16384" />
+            </ItemGroup>
+          </Project>
+          EOF
+          dotnet publish dm/gfx/tools/dmsh_xlate/dmsh_xlate.csproj -c Release -r linux-bionic-arm64 -o "$RUNNER_TEMP/bionic" \
+            -p:PublishAot=true -p:DisableUnsupportedError=true -p:PublishAotUsingRuntimePack=true \
+            -p:InvariantGlobalization=true -p:StripSymbols=true -nologo -v quiet
+          ls -la "$RUNNER_TEMP/bionic"
+          file "$RUNNER_TEMP/bionic/dmsh_xlate"
+          llvm-readelf -d "$RUNNER_TEMP/bionic/dmsh_xlate" | grep -E "NEEDED|INTERP" || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dmsh_xlate-linux-bionic-arm64
+          path: ${{ runner.temp }}/bionic/dmsh_xlate
+          retention-days: 30
