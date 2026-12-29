@@ -25,3 +25,4 @@ import os; os.makedirs(os.path.dirname(sys.argv[2]), exist_ok=True)
 json.dump(out, open(sys.argv[2], 'w'), separators=(',', ':'))
 print(f"{len(rows)} calls, {sum(len(r['jobs']) for r in rows)} jobs, {len(inputs)} input files -> {sys.argv[2]} ({os.path.getsize(sys.argv[2])} bytes)")
 PY
+python3 "$here/xlate_selftest_vs.py" "$root/src/android/droidplay/src/main/assets/droidplay/xlate_selftest.json"
