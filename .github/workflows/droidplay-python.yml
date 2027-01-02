@@ -1,0 +1,71 @@
+# SPDX-FileCopyrightText: Copyright 2026 Egg NS Reborn contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# DroidPlay on the phone, step 2 (exploration): official Python for Android (python.org's embeddable package) and Capstone 5, the
+# disassembler DroidPlay's code rewriter (dm/tools/patch_nso.py) needs, built with the NDK. Reports the package's layout and what
+# DroidPlay's Python imports that it lacks.
+name: droidplay-python
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ 'wip/droidplay-ondevice' ]
+    paths: [ '.github/workflows/droidplay-python.yml', 'tools/droidplay/python/**' ]
+
+permissions:
+  contents: read
+
+env:
+  PYTHON_VERSION: '3.14.8'
+  CAPSTONE_VERSION: '5.0.6'
+
+jobs:
+  explore:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Python for Android
+        run: |
+          curl -sSfL -o py.tgz "https://www.python.org/ftp/python/$PYTHON_VERSION/python-$PYTHON_VERSION-aarch64-linux-android.tar.gz"
+          mkdir py && tar xzf py.tgz -C py
+          echo "== top"; find py -maxdepth 3 | sort | head -40
+          echo "== sizes"; du -sh py/* py/*/* 2>/dev/null | sort -h | tail -20
+          echo "== shared libraries"; find py -name "*.so*" -path "*lib/lib*" | head -20
+          echo "== lib-dynload"; ls py/prefix/lib/python3.*/lib-dynload | head -80; ls py/prefix/lib/python3.*/lib-dynload | wc -l
+          echo "== the android.py helper and README"; ls py; sed -n 1,60p py/README* 2>/dev/null || true
+          ndk="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"
+          for f in py/prefix/lib/libpython3*.so; do echo "== $f"; "$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" -d "$f" | grep -E "NEEDED|SONAME"; done
+          for m in _multiprocessing _posixshmem _ctypes _sqlite3 _ssl _hashlib zlib _lzma _bz2 _zstd; do ls py/prefix/lib/python3.*/lib-dynload/$m.* >/dev/null 2>&1 && echo "has $m" || echo "lacks $m"; done
+      - name: Capstone 5 for Android
+        run: |
+          ndk="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"
+          git clone -q --depth 1 --branch "$CAPSTONE_VERSION" https://github.com/capstone-engine/capstone.git cs
+          cmake -S cs -B cs/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE="$ndk/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-29 -DBUILD_SHARED_LIBS=ON -DCAPSTONE_BUILD_TESTS=OFF -DCAPSTONE_BUILD_CSTOOL=OFF \
+            -DCAPSTONE_ARCHITECTURE_DEFAULT=OFF -DCAPSTONE_ARM64_SUPPORT=ON -DCAPSTONE_ARM_SUPPORT=ON > /dev/null
+          cmake --build cs/build > /dev/null
+          find cs/build -name "libcapstone*.so*" -exec ls -la {} \;
+          ls cs/bindings/python/capstone | head -20
+          grep -n "_lib\s*=\|libcapstone\|_path_list\|CAPSTONE_LIB" cs/bindings/python/capstone/__init__.py | head -20
+      - name: What DroidPlay's Python imports that the phone's Python lacks
+        run: |
+          commit=$(sed -n 's/^commit = //p' src/android/droidplay/UPSTREAM.txt)
+          git init -q dpc && cd dpc && git remote add origin https://github.com/enjoyerofslop/droidplay-core
+          git fetch -q --depth 1 origin "$commit" && git checkout -q FETCH_HEAD
+          python3 - <<'PY'
+          import ast, pathlib, sys
+          roots = ['scripts', 'dm/tools', 'dm/gfx/tools', 'dm/android/tools', 'dm/games']
+          local = {p.stem for r in roots for p in pathlib.Path(r).rglob('*.py')}
+          mods = {}
+          for r in roots:
+              for p in pathlib.Path(r).rglob('*.py'):
+                  try: t = ast.parse(p.read_text(encoding='utf-8'))
+                  except Exception as e: print('unparsable', p, e); continue
+                  for n in ast.walk(t):
+                      names = [a.name for a in n.names] if isinstance(n, ast.Import) else [n.module] if isinstance(n, ast.ImportFrom) and n.module and n.level == 0 else []
+                      for m in names:
+                          top = m.split('.')[0]
+                          if top not in local and top not in sys.stdlib_module_names: mods.setdefault(top, set()).add(str(p))
+          for m, fs in sorted(mods.items()): print(f'{m}: {len(fs)} files, e.g. {sorted(fs)[:4]}')
+          PY
