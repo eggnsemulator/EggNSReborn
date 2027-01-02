@@ -1185,6 +1185,8 @@
     <string name="droidplay_import_files_copied">Copying the game\'s files… %1$d</string>
     <string name="droidplay_xlate_test">Test on-phone shader translation</string>
     <string name="droidplay_xlate_test_working">Translating DroidPlay\'s test shaders on this phone…</string>
+    <string name="droidplay_python_test">Test DroidPlay\'s tools on this phone</string>
+    <string name="droidplay_selftest_working">Starting…</string>
     <string name="droidplay_pick_apk">Pick the .apk</string>
     <string name="droidplay_import_working">Reading the game app…</string>
     <string name="droidplay_import_files">Copying the game\'s files… %1$d of %2$d</string>

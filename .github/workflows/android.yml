@@ -45,9 +45,32 @@ jobs:
           path: out/libdmsh_xlate.so
           retention-days: 3
 
+  # Python for DroidPlay's tools on the phone (tools/droidplay/python/build_python.sh): libraries and assets for the app.
+  droidplay-python:
+    name: DroidPlay tools' Python
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: DroidPlay Core at the pinned commit
+        run: |
+          commit=$(sed -n 's/^commit = //p' src/android/droidplay/UPSTREAM.txt)
+          git init -q dpc && cd dpc
+          git remote add origin https://github.com/enjoyerofslop/droidplay-core
+          git fetch -q --depth 1 origin "$commit" && git checkout -q FETCH_HEAD
+      - name: Build it
+        run: |
+          sudo apt-get install -y -q ninja-build > /dev/null
+          tools/droidplay/python/build_python.sh dpc out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: droidplay-python
+          path: out
+          retention-days: 3
+
   build:
     name: Android APK
-    needs: droidplay-xlate
+    needs: [droidplay-xlate, droidplay-python]
     runs-on: ubuntu-24.04
     timeout-minutes: 340
     env:
@@ -65,6 +88,12 @@ jobs:
         with:
           name: droidplay-xlate
           path: src/android/droidplay/src/main/jniLibs/arm64-v8a
+
+      - name: DroidPlay tools' Python into the app
+        uses: actions/download-artifact@v4
+        with:
+          name: droidplay-python
+          path: src/android/droidplay/src/main
 
       - name: Free disk space
         run: |

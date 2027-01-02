@@ -68,3 +68,7 @@ vulkansdk*.exe
 # Build-time generated external sources
 externals/generated
 src/android/droidplay/src/main/jniLibs/
+src/android/droidplay/src/main/assets/droidplay/python.zip
+src/android/droidplay/src/main/assets/droidplay/core.zip
+src/android/droidplay/src/main/assets/droidplay/python.stamp
+src/android/droidplay/src/main/assets/droidplay/python_selftest.txt

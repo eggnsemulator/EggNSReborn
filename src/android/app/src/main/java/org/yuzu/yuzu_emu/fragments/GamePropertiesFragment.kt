@@ -52,6 +52,7 @@ import org.yuzu.yuzu_emu.utils.FileUtil
 import org.yuzu.yuzu_emu.utils.Log
 import org.yuzu.yuzu_emu.utils.PathUtil
 import org.yuzu.yuzu_emu.utils.DroidPlay
+import org.yuzu.yuzu_emu.utils.DroidPlayPython
 import org.yuzu.yuzu_emu.utils.DroidPlayXlate
 import org.yuzu.yuzu_emu.utils.GameEngine
 import org.yuzu.yuzu_emu.utils.GameHelper
@@ -861,7 +862,8 @@ class GamePropertiesFragment : Fragment() {
         val sources = arrayOf(
             getString(R.string.droidplay_source_folder),
             getString(R.string.droidplay_source_apk),
-            getString(R.string.droidplay_xlate_test)
+            getString(R.string.droidplay_xlate_test),
+            getString(R.string.droidplay_python_test)
         )
         com.google.android.material.dialog.MaterialAlertDialogBuilder(requireContext())
             .setTitle(R.string.droidplay_import)
@@ -869,7 +871,10 @@ class GamePropertiesFragment : Fragment() {
                 when (which) {
                     0 -> pickDroidPlayFolder()
                     1 -> pickDroidPlayApp()
-                    else -> runXlateSelfTest()
+                    2 -> runXlateSelfTest()
+                    else -> runDroidPlaySelfTest(R.string.droidplay_python_test) { context, progress ->
+                        DroidPlayPython.selfTest(context, progress)
+                    }
                 }
             }
             .setNegativeButton(android.R.string.cancel, null)
@@ -877,28 +882,30 @@ class GamePropertiesFragment : Fragment() {
     }
 
     /** DroidPlay's shader translator on this phone against its own results on a computer (DroidPlayXlate.selfTest). */
-    private fun runXlateSelfTest() {
+    private fun runXlateSelfTest() =
+        runDroidPlaySelfTest(R.string.droidplay_xlate_test) { context, progress -> DroidPlayXlate.selfTest(context, progress) }
+
+    /** A DroidPlay self-test with a dialog of its progress, then its report (and in the log). */
+    private fun runDroidPlaySelfTest(title: Int, test: (android.content.Context, (String) -> Unit) -> String) {
         val context = requireContext().applicationContext
         val working = com.google.android.material.dialog.MaterialAlertDialogBuilder(requireContext())
-            .setTitle(R.string.droidplay_xlate_test)
-            .setMessage(R.string.droidplay_xlate_test_working)
+            .setTitle(title)
+            .setMessage(R.string.droidplay_selftest_working)
             .setCancelable(false)
             .show()
         viewLifecycleOwner.lifecycleScope.launch {
             val report = withContext(Dispatchers.IO) {
                 runCatching {
-                    DroidPlayXlate.selfTest(context) { text ->
-                        lifecycleScope.launch(Dispatchers.Main) { working.setMessage(text) }
-                    }
+                    test(context) { text -> lifecycleScope.launch(Dispatchers.Main) { working.setMessage(text) } }
                 }.getOrElse { "Failed: ${it.message ?: it}" }
             }
             working.dismiss()
             if (!isAdded) {
                 return@launch
             }
-            Log.info("[DroidPlay] shader translator self-test: $report")
+            Log.info("[DroidPlay] ${getString(title)}: $report")
             com.google.android.material.dialog.MaterialAlertDialogBuilder(requireContext())
-                .setTitle(R.string.droidplay_xlate_test)
+                .setTitle(title)
                 .setMessage(report)
                 .setPositiveButton(android.R.string.ok, null)
                 .show()
