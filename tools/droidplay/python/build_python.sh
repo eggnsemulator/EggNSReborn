@@ -5,7 +5,7 @@
 #
 #   build_python.sh <droidplay-core checkout> <out dir>        (the Android NDK in ANDROID_NDK_LATEST_HOME or ANDROID_NDK_HOME)
 #
-# <out>/jniLibs/arm64-v8a/   libpython3.14.so and the OpenSSL it loads for hashlib (python.org's Android embeddable package),
+# <out>/jniLibs/arm64-v8a/   libpython3.14.so with the OpenSSL and SQLite its modules load (python.org's Android embeddable package),
 #                            libdpython.so (launcher.c: the interpreter as a program, so the app runs it in processes of its own)
 #                            and libcapstone.so (Capstone 5, the disassembler of DroidPlay's code rewriter, built here)
 # <out>/assets/droidplay/    python.zip: the standard library (lib/python3.14, tests and GUI modules left out) and site-packages
@@ -30,7 +30,7 @@ curl -sSfL -o "$work/py.tgz" "https://www.python.org/ftp/python/$PY/python-$PY-a
 echo "$PY_SHA256  $work/py.tgz" | sha256sum -c --quiet || { echo "python-$PY-aarch64-linux-android.tar.gz is not the file pinned here" >&2; exit 1; }
 mkdir "$work/py" && tar xzf "$work/py.tgz" -C "$work/py"
 prefix=$work/py/prefix
-cp "$prefix/lib/libpython$PYV.so" "$prefix/lib/libcrypto_python.so" "$prefix/lib/libssl_python.so" "$libs/"
+cp "$prefix/lib/libpython$PYV.so" "$prefix/lib/libcrypto_python.so" "$prefix/lib/libssl_python.so" "$prefix/lib/libsqlite3_python.so" "$libs/"
 
 echo "== launcher"
 "$cc" -O2 -fPIE -pie -I"$prefix/include/python$PYV" "$here/launcher.c" -L"$prefix/lib" -lpython$PYV \

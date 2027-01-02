@@ -1,4 +1,7 @@
 # DroidPlay Core test files the phone runs (DroidPlayPython.selfTest): those that pass from core.zip with only Python on PATH (ship_tree.py).
+# Left out, as they cannot pass on Android: test_rewrite_parallel.py (patch_nso.py's worker pool: Android's Python has no
+# _multiprocessing, so the phone rewrites with one worker, DM_REWRITE_J=1) and test_bench.py (it runs a program it writes into
+# app storage, which Android does not allow an app to run; the benchmark is a developer tool).
 dm/gfx/tests/test_discard.py
 dm/gfx/tests/test_dmsh_alpha.py
 dm/gfx/tests/test_dmsh_ampere_alu.py
@@ -36,7 +39,6 @@ dm/tools/tests/test_apipe_rule.py
 dm/tools/tests/test_app_version.py
 dm/tools/tests/test_au_pace.py
 dm/tools/tests/test_avc_sps.py
-dm/tools/tests/test_bench.py
 dm/tools/tests/test_bench_android.py
 dm/tools/tests/test_bench_sweep.py
 dm/tools/tests/test_bug_report.py
@@ -90,7 +92,6 @@ dm/tools/tests/test_rb16.py
 dm/tools/tests/test_rc_pend.py
 dm/tools/tests/test_rd_home.py
 dm/tools/tests/test_rec_desc.py
-dm/tools/tests/test_rewrite_parallel.py
 dm/tools/tests/test_sb_reuse.py
 dm/tools/tests/test_shader_cache.py
 dm/tools/tests/test_shader_pch.py
