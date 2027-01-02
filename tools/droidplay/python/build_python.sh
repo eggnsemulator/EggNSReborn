@@ -98,6 +98,7 @@ EOF
 
 echo "== core.zip"
 python3 "$here/ship_tree.py" "$src" "$assets/core.zip"
+( cd "$here" && zip -q -9 "$assets/core.zip" eggns_selftest.py )   # the self-test's runner, at the top of the tools
 
 grep -v '^#' "$here/selftest_tests.txt" > "$assets/python_selftest.txt"
 ( cd "$assets" && sha256sum python.zip core.zip python_selftest.txt | sha256sum | cut -c1-16 ) > "$assets/python.stamp"

@@ -31,7 +31,7 @@ object DroidPlayPython {
     fun home(context: Context, progress: (String) -> Unit = {}): File {
         val root = File(context.filesDir, "droidplay")
         val home = File(root, "python-${stamp(context)}")
-        if (File(home, ".done").isFile) return home
+        if (File(home, ".done").isFile) return home.also { link(root, it) }
         root.listFiles()?.filter { it.name.startsWith("python-") && it != home }?.forEach { it.deleteRecursively() }
         home.deleteRecursively()
         progress("Unpacking Python…")
@@ -43,7 +43,16 @@ object DroidPlayPython {
             android.system.Os.symlink(executable(context).path, File(bin, name).path)
         }
         File(home, ".done").writeText("ok")
+        link(root, home)
         return home
+    }
+
+    /** files/droidplay/current → the home: where Python started with a bare environment looks (launcher.c). */
+    private fun link(root: File, home: File) {
+        val current = File(root, "current")
+        if (runCatching { android.system.Os.readlink(current.path) }.getOrNull() == home.path) return
+        current.delete()   // the link itself, never what it points to
+        android.system.Os.symlink(home.path, current.path)
     }
 
     private fun unzip(context: Context, asset: String, dst: File) {
@@ -122,6 +131,7 @@ object DroidPlayPython {
         if (vc != 0) {
             return "Failed: Python doesn't start.\n\n" + version.lines().takeLast(12).joinToString("\n")
         }
+        // a line: a test file, then the names of its tests the phone can't run (eggns_selftest.py skips them)
         val tests = context.assets.open("droidplay/python_selftest.txt").bufferedReader().readLines()
             .map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }
         val done = AtomicInteger()
@@ -131,7 +141,7 @@ object DroidPlayPython {
         val pool = Executors.newFixedThreadPool(2)
         tests.forEach { t ->
             pool.execute {
-                val (code, text) = run(context, listOf("-m", "unittest", t), timeoutSeconds = 300)
+                val (code, text) = run(context, listOf("eggns_selftest.py") + t.split(Regex("""\s+""")), timeoutSeconds = 300)
                 Regex("""^Ran (\d+) test""", RegexOption.MULTILINE).find(text)?.let { ran.addAndGet(it.groupValues[1].toInt()) }
                 Regex("""skipped=(\d+)""").find(text)?.let { skipped.addAndGet(it.groupValues[1].toInt()) }
                 if (code != 0) failed += t to text

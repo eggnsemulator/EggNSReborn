@@ -2,6 +2,7 @@
 # Left out, as they cannot pass on Android: test_rewrite_parallel.py (patch_nso.py's worker pool: Android's Python has no
 # _multiprocessing, so the phone rewrites with one worker, DM_REWRITE_J=1) and test_bench.py (it runs a program it writes into
 # app storage, which Android does not allow an app to run; the benchmark is a developer tool).
+# A test name after a file skips that test only: test_nsp_nsz.py's runs an nsz program it writes, for the same reason.
 dm/gfx/tests/test_discard.py
 dm/gfx/tests/test_dmsh_alpha.py
 dm/gfx/tests/test_dmsh_ampere_alu.py
@@ -75,7 +76,7 @@ dm/tools/tests/test_nsp_build_folder.py
 dm/tools/tests/test_nsp_dotnet.py
 dm/tools/tests/test_nsp_env_checks.py
 dm/tools/tests/test_nsp_external_drive.py
-dm/tools/tests/test_nsp_nsz.py
+dm/tools/tests/test_nsp_nsz.py test_relative_path_executable_runs_in_conversion_directory
 dm/tools/tests/test_nsp_nup.py
 dm/tools/tests/test_nsp_progress.py
 dm/tools/tests/test_nsp_romfs.py
