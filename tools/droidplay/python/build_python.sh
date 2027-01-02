@@ -17,7 +17,7 @@ set -euo pipefail
 [ $# -eq 2 ] || { echo "usage: $0 <droidplay-core checkout> <out dir>" >&2; exit 1; }
 src=$(cd "$1" && pwd); mkdir -p "$2"; out=$(cd "$2" && pwd)
 here=$(cd "$(dirname "$0")" && pwd)
-PY=3.14.8; PYV=3.14; CAPSTONE=5.0.7; LZ4=4.4.5; FONTTOOLS=4.67.0; API=29
+PY=3.14.8; PY_SHA256=11324313957da3736f44e90257304d288864321a4dd376ed0cc35a54eacf9a33; PYV=3.14; CAPSTONE=5.0.7; LZ4=4.4.5; FONTTOOLS=4.67.0; API=29
 ndk="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME:?the Android NDK}}"
 tc=$ndk/toolchains/llvm/prebuilt/linux-x86_64
 cc="$tc/bin/aarch64-linux-android$API-clang"
@@ -27,7 +27,7 @@ mkdir -p "$libs" "$assets"
 
 echo "== Python $PY for Android"
 curl -sSfL -o "$work/py.tgz" "https://www.python.org/ftp/python/$PY/python-$PY-aarch64-linux-android.tar.gz"
-echo "sha256 $(sha256sum "$work/py.tgz" | cut -d' ' -f1)  python-$PY-aarch64-linux-android.tar.gz"
+echo "$PY_SHA256  $work/py.tgz" | sha256sum -c --quiet || { echo "python-$PY-aarch64-linux-android.tar.gz is not the file pinned here" >&2; exit 1; }
 mkdir "$work/py" && tar xzf "$work/py.tgz" -C "$work/py"
 prefix=$work/py/prefix
 cp "$prefix/lib/libpython$PYV.so" "$prefix/lib/libcrypto_python.so" "$prefix/lib/libssl_python.so" "$libs/"
